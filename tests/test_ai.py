@@ -97,11 +97,28 @@ def test_summary_flags_unconfirmed_numbers_and_repetition():
         topic="Новости",
         region="Мир",
     )
-    assert not ai.review_reason(summary, src)
+    assert not ai.review_reason(summary, src, "ru")
     summary.title = "Открыто 4 парка"
-    assert ai.review_reason(summary, src)
+    assert ai.review_reason(summary, src, "ru")
     summary.title = "Открылись парки"
     summary.body = (
         "Также на выходных вход свободный. Также на выходных действуют скидки."
     )
-    assert ai.review_reason(summary, src)
+    assert ai.review_reason(summary, src, "ru")
+
+
+def test_translation_needs_review():
+    sources = [dict(id=1, title="Заголовок", body="Текст")]
+    summary = ai.Summary(
+        title="Відкриття парку",
+        body="У місті з’явилася нова зелена зона для прогулянок.",
+        refs=[1],
+        review=False,
+        topic="Новости",
+        region="Мир",
+    )
+    assert ai.review_reason(summary, sources, "ru")
+    assert not ai.review_reason(summary, sources, "uk")
+    summary.title = "Открытие парка"
+    summary.body = "В городе открыли новый парк в в центре."
+    assert ai.review_reason(summary, sources, "ru")

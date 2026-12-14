@@ -36,8 +36,8 @@ def test_release_and_restore(monkeypatch, tmp_path):
 
     async def fake(*args):
         source = dict(
-            title="Test title",
-            body="Short article showing important event.",
+            title="Заголовок события",
+            body="В городе появился новый парк для прогулок.",
             topic="World",
             region="EU",
             refs=[1],
@@ -72,7 +72,7 @@ def test_release_and_restore(monkeypatch, tmp_path):
     monkeypatch.setattr(storage, "FILE", target / "hub.db")
     init()
     with db() as c:
-        assert reader.detail(c, 1, "ru")["title"] == "Test title"
+        assert reader.detail(c, 1, "ru")["title"] == "Заголовок события"
 
 
 def test_retry(monkeypatch):
