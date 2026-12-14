@@ -31,12 +31,13 @@ def test_validation(monkeypatch):
     monkeypatch.setattr(ai, "request", fake)
     asyncio.run(ai.summarize(id, "uk"))
     with db() as c:
-        assert get(c, "cooldown") and not c.execute("select * from variants").fetchall()
-        put(c, "cooldown", 0)
-        put(c, "ai", dict(ai.DEFAULT, daily=0))
-    asyncio.run(ai.summarize(id, "ru"))
-    with db() as c:
-        assert get(c, "ai_status") == "Лимит"
+        assert (
+            not get(c, "cooldown")
+            and not c.execute("select * from variants").fetchall()
+        )
+        assert c.execute(
+            "select due>unixepoch() from ai_retry where event=?", (id,)
+        ).fetchone()[0]
 
 
 def test_review_for_legacy_events(monkeypatch):

@@ -1,0 +1,159 @@
+import asyncio
+import json
+
+import aiohttp
+import pytest
+
+from app import ai, events, feeds
+from app.db import SCHEMA, db, get, init, now, put, seal
+from app.selection import shortlist
+
+
+def add_story(c, name, age=0):
+    link = (
+        f"https://example.org/{c.execute('select count(*) from feeds').fetchone()[0]}"
+    )
+    feeds.save(c, feeds.source(dict(url=link, name=name)))
+    source = c.execute("select * from feeds where url=?", (link,)).fetchone()
+    events.ingest(
+        c,
+        source,
+        dict(
+            url=link,
+            title=name,
+            body="Проверочный материал",
+            published=now() - age,
+            modified=None,
+            guid=link,
+        ),
+    )
+    return c.execute("select event from stories where url=?", (link,)).fetchone()[0]
+
+
+def reply(ref):
+    return dict(
+        title="Открытие парка",
+        body="В городе открыли новый парк для прогулок.",
+        refs=[ref],
+        topic="Общество",
+        region="Мир",
+        review=False,
+    )
+
+
+@pytest.mark.parametrize("status", ["Лимит", "401", "429"])
+def test_upgrade_preserves_gateway_errors(status, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    from app import db as storage
+
+    storage.KEY.parent.mkdir()
+    storage.KEY.write_bytes(Fernet.generate_key())
+    until = now() + 600
+    with db() as c:
+        c.executescript(SCHEMA)
+        put(c, "check", seal("NewsHub"))
+        put(
+            c,
+            "ai",
+            dict(
+                ai.DEFAULT,
+                daily=30,
+                monthly=500,
+                day_tokens=50000,
+                month_tokens=600000,
+                model="fixture",
+            ),
+        )
+        put(c, "ai_key", seal("test"))
+        put(c, "cooldown", until)
+        put(c, "ai_status", status)
+        c.executemany(
+            "insert into usage(at,tokens,status) values(?,2000,'OK')", [(now(),)] * 501
+        )
+    init()
+    with db() as c:
+        assert get(c, "ai") == dict(ai.DEFAULT, model="fixture")
+        assert ai.usage(c)[0] == (501, 1002000)
+        assert get(c, "cooldown") == (0 if status == "Лимит" else until)
+        eid = add_story(c, "first")
+
+    async def fake(*args):
+        return dict(
+            model="chosen",
+            usage=dict(total_tokens=57),
+            choices=[dict(message=dict(content=json.dumps(reply(1))))],
+        )
+
+    monkeypatch.setattr(ai, "request", fake)
+    asyncio.run(ai.summarize(eid, "ru"))
+    with db() as c:
+        if status == "Лимит":
+            assert ai.usage(c)[0] == (502, 1002057)
+            assert get(c, "ai_status") == "OK"
+            assert any(r["model"] == "chosen" for r in ai.by_model(c))
+        else:
+            assert get(c, "ai_status") == status
+            assert ai.usage(c)[0][0] == 501
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_paired_requests_are_isolated(mixed, monkeypatch):
+    init()
+    with db() as c:
+        put(c, "ai", dict(ai.DEFAULT, enabled=True, model="fixture"))
+        put(c, "ai_key", seal("test"))
+        put(c, "ready", True)
+        a = add_story(c, "parks")
+        b = add_story(c, "museum")
+        add_story(c, "obsolete", age=72000)
+    assert set(shortlist(40)["ru"]) == {a, b}
+
+    async def fake(*args):
+        data = json.loads(args[-1]["messages"][1]["content"])
+        assert len(data) == 2
+        rows = [dict(reply(b), event=b), dict(reply(b if mixed else a), event=a)]
+        return dict(
+            choices=[dict(message=dict(content=json.dumps(dict(results=rows))))]
+        )
+
+    monkeypatch.setattr(ai, "request", fake)
+    asyncio.run(ai.prepare())
+    with db() as c:
+        assert ai.usage(c)[0] == (1, 0)
+        assert ai.by_model(c)[0]["events"] == 2
+        variants = list(c.execute("select * from variants"))
+        if mixed:
+            assert not variants
+            assert c.execute("select count(*) from ai_retry").fetchone()[0] == 2
+            assert not get(c, "cooldown")
+        else:
+            assert len(variants) == 2
+            assert all(json.loads(v["refs"]) == [v["event"]] for v in variants)
+
+
+def test_gateway_backoff():
+    init()
+    with db() as c:
+        start = now()
+        error = aiohttp.ClientResponseError(
+            None, (), status=429, headers={"Retry-After": "360"}
+        )
+        assert ai.record_error(c, [], error) == "429"
+        assert get(c, "cooldown") >= start + 360
+        assert (
+            ai.record_error(c, [], aiohttp.ClientResponseError(None, (), status=401))
+            == "401"
+        )
+        assert get(c, "cooldown") > now() + 86400
+
+
+def test_grouping_keeps_different_places_and_plans_separate():
+    init()
+    with db() as c:
+        add_story(c, "China earthquake 2026")
+        add_story(c, "Землетрясение в Китае 2026")
+        add_story(c, "Землетрус у Японії 2026")
+        add_story(c, "Government approved charter 2026")
+        add_story(c, "Government may approve charter 2026")
+        assert c.execute("select count(*) from events").fetchone()[0] == 4

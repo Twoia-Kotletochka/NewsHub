@@ -102,6 +102,28 @@ def backup(c):
     return path
 
 
+def migrate_gateway_usage(c):
+    """Remove local budgets without resetting provider backoff or usage history."""
+    cfg = get(c, "ai")
+    if cfg is not None:
+        for key in ("daily", "monthly", "day_tokens", "month_tokens"):
+            cfg.pop(key, None)
+        put(c, "ai", cfg)
+    if get(c, "ai_status") == "Лимит":
+        put(c, "cooldown", 0)
+        put(c, "ai_status", "Готов к работе")
+    c.execute("alter table usage add column model TEXT")
+    c.execute("alter table usage add column batch INTEGER NOT NULL DEFAULT 1")
+    c.execute("create index usage_time on usage(at)")
+    c.execute("""create table ai_retry(
+        event INTEGER references events, version INTEGER, lang TEXT,
+        attempts INTEGER, due INTEGER, primary key(event,version,lang))""")
+    c.execute("""create table ai_checks(
+        event INTEGER references events, version INTEGER, lang TEXT,
+        reason TEXT, related INTEGER, primary key(event,version,lang))""")
+    c.execute("pragma user_version=2")
+
+
 def init():
     os.umask(0o077)
     ROOT.mkdir(exist_ok=True)
@@ -113,7 +135,7 @@ def init():
     with db() as c:
         c.execute("pragma journal_mode=WAL")
         version = c.execute("pragma user_version").fetchone()[0]
-        if version > 1:
+        if version > 2:
             raise RuntimeError("Требуется новая версия")
         if version < 1:
             if c.execute("select count(*) from sqlite_master").fetchone()[0]:
@@ -126,6 +148,11 @@ def init():
             put(c, "check", seal("NewsHub"))
         if reveal(get(c, "check")) != "NewsHub":
             raise ValueError("Неверный ключ")
+        if version < 2:
+            if version == 1:
+                backup(c)
+                c.execute("BEGIN IMMEDIATE")
+            migrate_gateway_usage(c)
         # A legacy NULL could mask an AI review request. Hold prepared drafts for review.
         c.execute("""
             update events set review=exists(

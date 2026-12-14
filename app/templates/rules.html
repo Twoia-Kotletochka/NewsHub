@@ -26,6 +26,11 @@
     <details>
       <summary>{{ j.title }}</summary>
       <p>{{ j.body }}</p>
+      {% if j.reason %}<strong>{{ j.reason }}</strong>{% endif %}
+      <div class="row flow">
+        <a class="accent" href="?tab=event&id={{ j.event }}">Источники #{{ j.event }}</a>
+        {% if j.related %}<a class="accent" href="?tab=event&id={{ j.related }}">Сравнить с #{{ j.related }}</a>{% endif %}
+      </div>
     </details>
   {% if j.state=="review" %}<form method="post" class="row">{{ hidden(j.id) }}{{ submit('approve', 'Одобрить', 'primary') }}{{ submit('reject', 'Отклонить') }}</form>{% endif %}</div>{% else %}{{ empty("Очередь пуста") }}{% endfor %}{{ pagination(jobs|length==50) }}</section>
 {% endif %}

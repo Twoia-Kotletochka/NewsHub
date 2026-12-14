@@ -5,7 +5,7 @@ from text_unidecode import unidecode
 from .db import digest, get, now
 
 ALIASES = {
-    "kyiv": "киев киевa київ києві киеве kiev kyiv києва",
+    "kyiv": "киев киева київ києві киеве kiev kyiv києва",
     "ukraine": "украина україна украине україни ukraine",
     "summit": "саммит саміт summit",
     "energy": "энергетика енергетика energy энергетике енергетики",
@@ -18,9 +18,32 @@ ALIASES = {
     "nasa": "наса nasa",
     "space": "космос космосе космосі space",
     "open": "открыли відкрили opens opened",
+    "government": "government govt уряд правительство кабмін кабмин",
+    "approve": "схвалив затвердив затвердила схвалили одобрил утвердил утвердили approved approves",
+    "charter": "статут статуту устав устава charter",
+    "new": "new новый новую новий нову нового",
+    "sanctions": "санкций санкции санкціями санкцій санкції sanctions",
+    "package": "пакет пакета пакету package",
+    "border": "граница границе границы кордон кордоні кордону border",
+    "quake": "землетрясение землетрясения землетрус землетрусу earthquake quake",
+    "china": "китай китае китаї китаю china",
+    "japan": "япония японии японія японії japan",
+    "museum": "музей музея музею museum",
+    "city": "город місті городі городе місто city",
+    "park": "парк парка парку park",
+    "election": "выборы выборах выборов вибори виборів виборах election elections",
+    "president": "президент президента president",
+    "rates": "ставки ставка ставку rate rates",
+    "centralbank": "центробанк нацбанк центробанка нацбанка нбу nbu",
+    "increase": "повысил підвищив поднял raises raised",
+    "decrease": "снизил знизив уменьшил cuts lowered",
     "london": "лондон лондоне лондоні london",
 }
 WORDS = {word: k for k, v in ALIASES.items() for word in v.split()}
+FORECAST = re.compile(
+    r"\b(може|можуть|может|могут|планир\w*|планує|очікується|ожидается|вероятно|may|could|expected)\b",
+    re.I,
+)
 RISK = re.compile(
     "отрица|опроверг|спрост|запереч|denies|denied|unconfirmed|загиб|погиб|убит|killed|атака|удар|взрыв|вибух|explosion|alleged|військов|военн|military|обстр[еі]л|shelling|ВСУ|ЗСУ|пострада|поранен|injured",
     re.I,
@@ -53,6 +76,20 @@ def terms(text):
     }
 
 
+def compatible(left, right):
+    # A common subject alone cannot reconcile conflicting places or actions.
+    for group in (
+        {"china", "japan", "ukraine"},
+        {"london", "berlin", "kyiv", "paris"},
+        {"increase", "decrease"},
+        {"bridge", "park", "museum", "train"},
+    ):
+        a, b = left & group, right & group
+        if a and b and a.isdisjoint(b):
+            return False
+    return True
+
+
 def candidates(c, tokens, topic, at):
     if not tokens:
         return []
@@ -65,7 +102,7 @@ def candidates(c, tokens, topic, at):
         other = set(r["terms"].split())
         common = tokens & other
         n = len(common)
-        if n >= 2:
+        if n >= 2 and compatible(tokens, other):
             found.append((n / len(tokens | other), n, r["id"], r["title"]))
     return sorted(found, reverse=True)
 
@@ -86,14 +123,18 @@ def score(c, id, at):
     event = c.execute("select * from events where id=?", (id,)).fetchone()
     families = len({r["family"].casefold() for r in rows})
     age = at - max(min(r["published"] or r["received"], at) for r in rows)
-    region = get(c, "focus", "Украина").split(",")
+    focus = get(c, "focus", "Украина").split(",")
+    return importance(event, families, age, max(r["priority"] for r in rows), focus)
+
+
+def importance(event, families, age, priority, focus):
     points = {
         "новизна": 15 if event["version"] == 1 else 10,
         "свежесть": max(0, 25 - age // 3600),
         "масштаб": min(15, 5 * families),
-        "регион": 10 if event["region"] in region else 0,
+        "регион": 10 if event["region"] in focus else 0,
         "подтверждения": min(30, (families - 1) * 15),
-        "приоритет": max(r["priority"] for r in rows),
+        "приоритет": priority,
     }
     return min(100, max(0, sum(points.values()))), ", ".join(
         f"{k} {v:+d}" for k, v in points.items()
@@ -222,6 +263,9 @@ def ingest(c, f, i):
             matches
             and matches[0][1] >= 3
             and matches[0][0] >= 0.5
+            and (len(matches) == 1 or matches[0][0] > matches[1][0])
+            and bool(FORECAST.search(i["title"]))
+            == bool(FORECAST.search(matches[0][3]))
             and not c.execute(
                 "select 1 from stories where event=? and abs(published-?)>129600 limit 1",
                 (matches[0][2], i["published"]),

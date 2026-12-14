@@ -40,3 +40,33 @@ def test_site_identity_and_versions():
             versions = get(c, "prompt_versions")
             assert list(versions) == ["summary"]
             assert versions["summary"][0]["text"] == ai.PROMPTS["summary"]
+
+
+def test_no_local_ai_budgets_or_quota_inputs():
+    base = "http://localhost"
+    with TestClient(app, base_url=base, headers={"Origin": base}) as client:
+        with db() as c:
+            c.execute(
+                "insert into sessions values(?,?)", (digest("fixture"), now() + 60)
+            )
+        client.cookies.set("hub", "fixture")
+        fields = dict(
+            ai.PROMPTS,
+            action="ai",
+            tab="ai",
+            model="auto",
+            base="https://example.org/v1",
+            minimum="45",
+            daily="1",
+            monthly="2",
+            day_tokens="3",
+            month_tokens="4",
+        )
+        response = client.post("/admin", data=fields)
+        assert "Сохранено" in response.text
+        with db() as c:
+            config = get(c, "ai")
+            assert config["minimum"] == 45
+            for name in ["daily", "monthly", "day_tokens", "month_tokens"]:
+                assert name not in config
+                assert f'name="{name}"' not in response.text

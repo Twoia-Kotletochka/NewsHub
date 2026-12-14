@@ -1,7 +1,7 @@
 {% if tab=="setup" %}<section class="box stack"><h2>Первый запуск</h2>
     <div class="notice stack">
       <b>{{ sources|length }} источников · {{ zone }}</b>
-      {% if cfg.enabled %}<p>После активации шлюз {{ cfg.model }} получит отрывки новостей. Лимит — {{ cfg.daily }} запросов в сутки, {{ cfg.monthly }} в месяц.</p>
+      {% if cfg.enabled %}<p>После активации шлюз {{ cfg.model }} получит отрывки новостей. Квотами управляет шлюз.</p>
       {% else %}<p>Автоматические сводки выключены. Доступны оригиналы и ручной редактор.</p>{% endif %}
       <small>Сайт · {{ modes[targets[0].rule.mode] }} · от {{ targets[0].rule.threshold }} баллов</small>
       <small>Telegram · {{ "Рабочий режим" if allowed else "Выключен" }}</small>
@@ -36,13 +36,29 @@
       </form>
     </div>
     <small>Ключ {{'подключён' if key else 'не задан'}} · Стоимость неизвестна</small>
-  {% for count,tokens in usage %}<span>{{'Сегодня' if loop.first else 'За месяц'}} · {{ count }} запросов · {{ tokens }} токенов с резервом</span>{% endfor %}</section>
+    {% for count,tokens in usage %}
+      <span>{{ 'Сегодня' if loop.first else 'За месяц' }} (UTC) · {{ count }} запросов · {{ tokens }} токенов</span>
+    {% endfor %}
+    <small>Квотами управляет шлюз. Учитываются токены, указанные в ответах API.</small>
+    {% if models %}
+      <details>
+        <summary>По моделям за месяц</summary>
+        {% for m in models %}
+          <div class="line">
+            <b>{{ m.model or 'История без модели' }}</b>
+            <small>Запросов {{ m.calls }} · успешных {{ m.ok }} · событий в запросах {{ m.events }} · токенов {{ m.tokens }}</small>
+          </div>
+        {% endfor %}
+      </details>
+    {% endif %}
+  </section>
   <form method="post" class="box stack">
     {{ hidden() }}
     {{ check('enabled','Готовить сводки автоматически',cfg.enabled) }}{{ check('json_mode','JSON mode',cfg.json_mode) }}
     <div class="grid">
       {{ field('base','Адрес API с /v1',cfg.base,'url') }}{{ field('model','Модель',cfg.model) }}{{ field('key', 'Заменить ключ', '', 'password') }}
-    {% for k,label in [('daily','Запросов в день'),('monthly','В месяц'),('day_tokens','Токенов в день'),('month_tokens','В месяц'),('minimum','Порог отбора')] %}{{ field(k,label,cfg[k],'number') }}{% endfor %}</div>
+      {{ field('minimum','Порог отбора',cfg.minimum,'number','min="0" max="100"') }}
+    </div>
     <details><summary>Инструкции модели</summary>
       {% for k,t in cfg.prompts.items() %}
         {% set history=versions.get(k,[]) %}

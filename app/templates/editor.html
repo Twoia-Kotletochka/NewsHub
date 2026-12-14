@@ -8,7 +8,9 @@
     </form>
   </details>
   {% if key %}<form method="post" class="row">{{ hidden(id) }}{{ choice('lang','Язык',['ru','uk'],language) }}{{ submit('summary', 'Подготовить сводку', '', 'bot') }}</form>{% endif %}
-  {% for v in variants %}<div class="notice">Сводка · {{ v.lang }} · v{{ v.version }}<h3>{{ v.title }}</h3><p>{{ v.body }}</p></div>{% endfor %}
+  {% for v in variants %}<div class="notice">Сводка · {{ v.lang }} · v{{ v.version }}{% if v.reason %}<strong> · {{ v.reason }}</strong>{% endif %}
+  {% if v.related %}<a class="accent" href="?tab=event&id={{ v.related }}">Сравнить с #{{ v.related }}</a>{% endif %}
+  <h3>{{ v.title }}</h3><p>{{ v.body }}</p></div>{% endfor %}
   {% for old in revisions %}<details><summary>До исправления · {{ stamp(old.at) }}</summary>{{ old.title }}<p>{{ old.body }}</p></details>{% endfor %}
   {% for s in stories %}<div class="line stack"><small>{{ s.name }} · {{ s.lang }} · {{ stamp(s.published) }} · Получено {{ stamp(s.received) }}</small>
     <h3><a target="_blank" rel="noreferrer" href="{{ s.url }}">{{ s.title }} ↗</a></h3>

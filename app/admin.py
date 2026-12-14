@@ -194,7 +194,6 @@ def context(c, q, tab, id, page):
         allowed=allowed(),
         cfg=get(c, "ai", ai.DEFAULT),
         key=bool(ai.key(c)),
-        usage=ai.usage(c),
         ai_status=get(c, "ai_status", "Нет запросов"),
         size=round(storage.FILE.stat().st_size / 1048576, 2),
     )
@@ -210,6 +209,8 @@ def context(c, q, tab, id, page):
     if tab in ("home", "feed", "saved", "edit"):
         data["items"] = listing(c, tab, q, page * 30, zone)
     if tab == "ai":
+        data["usage"] = ai.usage(c)
+        data["models"] = ai.by_model(c)
         data["versions"] = get(c, "prompt_versions", {})
         data["prompts"] = {
             "classification": "Классификация",
@@ -243,7 +244,8 @@ def context(c, q, tab, id, page):
             stories=events.stories(c, id),
             variants=list(
                 c.execute(
-                    "select * from variants where event=? order by version desc", (id,)
+                    "select v.*,a.reason,a.related from variants v left join ai_checks a using(event,version,lang) where v.event=? order by v.version desc",
+                    (id,),
                 )
             ),
         )
@@ -273,7 +275,7 @@ def context(c, q, tab, id, page):
         )
         data["jobs"] = list(
             c.execute(
-                "select j.*,t.name,json_extract(payload,'$.title') title,json_extract(payload,'$.body') body from jobs j join targets t on t.id=j.target order by (state='review') desc,j.id desc limit 50 offset ?",
+                "select j.*,t.name,a.reason,a.related,json_extract(payload,'$.title') title,json_extract(payload,'$.body') body from jobs j join targets t on t.id=j.target left join ai_checks a on a.event=j.event and a.version=j.version and a.lang=j.lang order by (state='review') desc,j.id desc limit 50 offset ?",
                 (page * 50,),
             )
         )
@@ -499,8 +501,9 @@ def change(c, action, f, id, tab, request):
             json_mode=bool(f.get("json_mode")),
             prompts={k: f[k][:500] for k in ai.PROMPTS},
         )
-        for k in ("daily", "monthly", "day_tokens", "month_tokens", "minimum"):
-            cfg[k] = max(0, int(f[k]))
+        cfg["minimum"] = int(f["minimum"])
+        if not 0 <= cfg["minimum"] <= 100:
+            raise ValueError()
         if cfg["enabled"] and (not base or not cfg["model"]):
             raise ValueError()
         old = get(c, "ai", ai.DEFAULT)
