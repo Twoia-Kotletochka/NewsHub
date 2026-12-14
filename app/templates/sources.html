@@ -20,6 +20,11 @@
                                                                      href="/admin/export/csv">CSV</a></div>
   </section>
 </div>
+{% if errors %}
+<section class="box stack"><h3>Ошибки · {{ source.name }}</h3>
+  {% for err in errors %}<small>{{ stamp(err.at) }} · {{ err.message }}</small>{% endfor %}
+</section>
+{% endif %}
 {% if preview %}<form method="post" class="box stack">{{ hidden() }}<h2>Предпросмотр · {{ preview|length }}</h2><div class="scroll">{% for s in preview %}{% if s.error %}<small>{{ s.error }} · {{ s.name }}</small>{% else %}{{ check('ids',s.name~' · '~s.region,True,loop.index0) }}{% endif %}{% endfor %}</div>{{ submit('import', 'Импортировать выбранные', 'primary') }}</form>{% endif %}
 <form method="post"
       class="box stack"

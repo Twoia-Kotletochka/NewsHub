@@ -98,3 +98,55 @@ def test_retry(monkeypatch):
     with db() as c:
         r = c.execute("select * from parts").fetchone()
         assert r["state"] == "pending" and r["due"] >= at + 120
+
+
+def test_target_versions_and_verification():
+    init()
+    with db() as c:
+        feeds.save(c, feeds.source({"url": "https://example.com/rss"}))
+        f = c.execute("select * from feeds").fetchone()
+        data = dict(
+            url="https://example.com/update",
+            title="Открылось 5 парков",
+            body="В городе работают новые парки",
+            published=now(),
+            modified=None,
+            guid="first",
+        )
+        events.ingest(c, f, data)
+        event = c.execute("select * from events").fetchone()
+        target = c.execute(
+            "insert into targets(chat,active,rule) values('sample',1,?)",
+            (json.dumps(rule()),),
+        ).lastrowid
+        payload = publishing.snapshot(c, event, "ru")
+        publishing.enqueue(c, 1, event, rule(True), "sent", now(), payload)
+        publishing.enqueue(c, target, event, rule(), "sent", now(), payload)
+        sent = c.execute(
+            "select payload from jobs where target=?", (target,)
+        ).fetchone()[0]
+        assert not json.loads(sent)["updated"]
+        events.revise(c, event["id"])
+        same = c.execute("select * from events").fetchone()
+        assert not publishing.enqueue(c, target, same, rule(), "queued", now(), payload)
+        events.ingest(c, f, dict(data, title="Открылось 6 парков"))
+        changed = c.execute("select * from events").fetchone()
+        assert changed["version"] == 3
+        update = publishing.snapshot(c, changed, "ru")
+        assert publishing.enqueue(c, target, changed, rule(), "queued", now(), update)
+        queued = c.execute("select * from jobs where state='queued'").fetchone()
+        assert json.loads(queued["payload"])["updated"]
+        c.execute("update events set review=1")
+        publishing.release(
+            c,
+            c.execute("select * from targets where id=?", (target,)).fetchone(),
+            rule(),
+            now(),
+        )
+        assert (
+            c.execute("select state from jobs where id=?", (queued["id"],)).fetchone()[
+                0
+            ]
+            == "review"
+        )
+        assert not c.execute("select * from parts").fetchall()

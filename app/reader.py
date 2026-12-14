@@ -101,7 +101,7 @@ def rss():
         for k, v in [
             ("title", get(c, "brand", "NewsHub")),
             ("link", base),
-            ("description", "Лента новостей"),
+            ("description", get(c, "caption") or "Лента новостей"),
         ]:
             ET.SubElement(channel, k).text = v
         for p in find(c, {})["items"]:
@@ -140,6 +140,8 @@ def reader(request: Request, id: int | None = None):
             request,
             "reader",
             brand_name=brand,
+            badge=get(c, "badge", ""),
+            caption=get(c, "caption", ""),
             title=item["title"] if item else brand,
             public=get(c, "public", ""),
             article=item,

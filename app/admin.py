@@ -45,11 +45,13 @@ def redirect(tab="home", **params):
 
 
 def localtime(value, zone):
-    return (
-        int(datetime.fromisoformat(value).replace(tzinfo=zone).timestamp())
-        if value
-        else now()
-    )
+    if not value:
+        return now()
+    wall = datetime.fromisoformat(value).replace(tzinfo=zone, fold=0)
+    at = int(wall.timestamp())
+    if datetime.fromtimestamp(at, zone) != wall:
+        raise ValueError("Время пропущено при переводе часов")
+    return at
 
 
 def listing(c, tab, q, offset, zone):
@@ -184,6 +186,8 @@ def context(c, q, tab, id, page):
         language=get(c, "language", "ru"),
         focus=get(c, "focus", "Украина"),
         brand_name=get(c, "brand", "NewsHub"),
+        badge=get(c, "badge", ""),
+        caption=get(c, "caption", ""),
         public=get(c, "public", ""),
         admins=get(c, "admins", ""),
         bot=bool(get(c, "bot")),
@@ -205,7 +209,26 @@ def context(c, q, tab, id, page):
         data.update(dashboard(c, start, at))
     if tab in ("home", "feed", "saved", "edit"):
         data["items"] = listing(c, tab, q, page * 30, zone)
+    if tab == "ai":
+        data["versions"] = get(c, "prompt_versions", {})
+        data["prompts"] = {
+            "classification": "Классификация",
+            "ranking": "Оценка",
+            "translation": "Перевод",
+            "duplicates": "Дубликаты",
+            "summary": "Сводка",
+        }
     if tab == "sources":
+        data["errors"] = (
+            list(
+                c.execute(
+                    "select at,message from log where kind='RSS' and message like ? order by id desc limit 10",
+                    (f"#{id} %",),
+                )
+            )
+            if id
+            else []
+        )
         data["preview"] = get(c, "preview", [])
         data["source"] = next((s for s in data["sources"] if s["id"] == id), {})
     if tab == "event":
@@ -238,6 +261,7 @@ def context(c, q, tab, id, page):
         first = next(iter(snapshots.values()), {}) or {}
         data.update(
             draft=d or dict(title=first.get("title", ""), body=first.get("body", "")),
+            planned=get(c, f"draft_time:{id}", "") if d else "",
             ids=ids,
             dest=json.loads(d["targets"]) if d else [1],
             lang=lang,
@@ -319,6 +343,7 @@ def editorial(c, f, id, zone, save_only=False):
             "insert into drafts(title,body,lang,items,targets,updated) values(?,?,?,?,?,?)",
             values,
         ).lastrowid
+    put(c, f"draft_time:{id}", f.get("due", "")[:20])
     if save_only:
         return id
     if f["action"] == "draft":
@@ -396,6 +421,8 @@ def change(c, action, f, id, tab, request):
         put(c, "language", f["language"])
         put(c, "focus", f["focus"][:200])
         put(c, "brand", f["brand"].strip()[:40] or "NewsHub")
+        put(c, "badge", f.get("badge", "").strip()[:4])
+        put(c, "caption", f.get("caption", "").strip()[:100])
         base = f["public"].rstrip("/")
         if base and (
             not feeds.url(base).startswith("https://") or urlsplit(base).query
@@ -435,6 +462,8 @@ def change(c, action, f, id, tab, request):
     elif action in ("rule", "simulate"):
         t = c.execute("select * from targets where id=?", (id,)).fetchone()
         old = json.loads(t["rule"])
+        if t["chat"]:
+            old.setdefault("signature", "")
         r = pub.read_rule(f, old)
         if action == "simulate":
             at = localtime(f.get("time"), zone)
@@ -474,8 +503,20 @@ def change(c, action, f, id, tab, request):
             cfg[k] = max(0, int(f[k]))
         if cfg["enabled"] and (not base or not cfg["model"]):
             raise ValueError()
+        old = get(c, "ai", ai.DEFAULT)
+        versions = get(c, "prompt_versions", {})
+        for task, value in cfg["prompts"].items():
+            if not value.strip():
+                raise ValueError()
+            if old["prompts"][task] != value:
+                history = versions.setdefault(task, [])
+                n = history[-1]["version"] + 1 if history else 1
+                history.append(dict(version=n, at=now(), text=old["prompts"][task]))
+                versions[task] = history[-10:]
+        put(c, "prompt_versions", versions)
         put(c, "ai", cfg)
-        put(c, "cooldown", 0)
+        if f.get("key") or old["base"] != base or get(c, "ai_status") != "401":
+            put(c, "cooldown", 0)
         put(c, "ai_fail", 0)
     elif action == "tg":
         admins = f["admins"].strip()
@@ -543,8 +584,18 @@ async def post(request: Request):
                 put(c, "ai_status", "Модель найдена" if ok else "Нет модели")
             return redirect("ai")
         if action == "summary":
+            if f["lang"] not in ("ru", "uk"):
+                raise ValueError()
             await ai.summarize(id, f["lang"])
-            return redirect("event", id=id)
+            with db() as c:
+                ready = c.execute(
+                    "select 1 from variants v join events e on v.event=e.id and v.version=e.version where e.id=? and v.lang=?",
+                    (id, f["lang"]),
+                ).fetchone()
+                status = get(c, "ai_status", "Нет описания")
+            if ready:
+                return redirect("event", id=id, ok="Сводка готова")
+            return redirect("event", id=id, error=f"Нет сводки · {status}")
         if action == "verify":
             from .telegram import verify
 

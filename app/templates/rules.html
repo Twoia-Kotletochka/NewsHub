@@ -17,6 +17,7 @@
       <summary>Темы, регионы и слова</summary>
       <div class="stack">{{ field('slots','По темам · Наука=08:00,Мир=21:00',r.slots) }}{{ field('topics','Темы через запятую',r.topics) }}{{ field('regions','Регионы',r.regions) }}{{ field('include','Включить',r.include) }}{{ field('exclude','Исключить',r.exclude) }}</div>
     </details>
+    {% if t.chat %}{{ field('signature','Подпись в конце выпуска',r.signature,'text','maxlength="120"') }}{% endif %}
     {{ field('time','Пробное время',simtime,'datetime-local') }}<div class="row flow">{{ submit('simulate', 'Пробный цикл', '', 'eye') }}{{ submit('rule', 'Сохранить', 'primary') }}</div></form>{% endfor %}
 {% if targets|length==1 %}<section class="box stack"><h2 class="row">{{ icon("send") }} Telegram</h2><p>Для отдельного расписания добавьте получателя. Отправка изначально отключена.</p>{{ navlink('tg', 'Настроить цели', 'plus') }}</section>{% endif %}</div>{% endif %}
 {% if tab=="issues" %}<section class="box"><h2>Черновики</h2>{% for d in drafts %}<a href="?tab=edit&id={{ d.id }}" class="between line">{{ d.title or 'Без названия' }}<small>{{ stamp(d.updated) }} · {{ d.lang }}</small></a>{% else %}{{ empty("Нет черновиков") }}{% endfor %}</section>{% endif %}

@@ -26,7 +26,7 @@ def escaped(value, budget):
     return html.escape(value[: budget // 6]) + "…"
 
 
-def parts(jobs, date, base):
+def parts(jobs, date, base, signature=""):
     esc = html.escape
     first = jobs[0][1]
     text = (
@@ -60,6 +60,12 @@ def parts(jobs, date, base):
             yield text.strip()
             text = ""
         text += block + "\n\n"
+    if signature:
+        footer = esc(signature[:120])
+        if length(text + footer) > 4096:
+            yield text.strip()
+            text = ""
+        text += footer
     if text:
         yield text.strip()
 

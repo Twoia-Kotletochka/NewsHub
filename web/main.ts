@@ -76,3 +76,14 @@ all("[data-slide]").forEach(
       )
     }),
 )
+all("[data-restore]").forEach((button) => {
+  button.onclick = () => {
+    const input = document.querySelector<HTMLTextAreaElement>(
+      'textarea[name="' + button.dataset.restore + '"]',
+    )
+    if (input) {
+      input.value = button.parentElement!.querySelector("p")!.textContent || ""
+      input.focus()
+    }
+  }
+})

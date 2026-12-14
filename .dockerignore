@@ -15,3 +15,16 @@
 !web/public/*.txt
 !web/public/*.woff2
 !web/public/theme.js
+**/node_modules/
+**/__pycache__/
+**/dist/
+**/.env*
+**/*.key
+**/*.db*
+**/*.sqlite*
+**/*.pem
+**/secrets/
+**/data/
+**/uploads/
+**/cache/
+**/logs/

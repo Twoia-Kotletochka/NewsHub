@@ -1,10 +1,11 @@
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from .db import db, get, log, now, put
-from .events import score, stories
+from .events import score, significant, stories
 
 
 def words(text):
@@ -28,11 +29,18 @@ def read_rule(form, old):
             and 0 <= r["urgent"] <= 100
             and 1 <= r["interval"] <= 1440
             and 0 <= r["limit"] <= 100
-            and r["quiet"] != "00:00-00:00"
+            and len(r.get("signature", "")) <= 120
         )
     ):
         raise ValueError()
-    if r["quiet"] and len(r["quiet"].split("-")) != 2:
+    if any(
+        slot.count("=") != 1 or not slot.split("=")[0].strip()
+        for slot in words(r["slots"])
+    ):
+        raise ValueError()
+    if r["quiet"] and (
+        len(r["quiet"].split("-")) != 2 or len(set(r["quiet"].split("-"))) == 1
+    ):
         raise ValueError()
     for t in (
         (r["quiet"].split("-") if r["quiet"] else [])
@@ -44,34 +52,65 @@ def read_rule(form, old):
     return r
 
 
-def quiet(r, at, zone):
-    if not r["quiet"]:
+def minute(value):
+    h, m = value.split(":")
+    return int(h) * 60 + int(m)
+
+
+def in_quiet(period, current):
+    if not period:
         return False
-    t = datetime.fromtimestamp(at, zone).strftime("%H:%M")
-    a, b = r["quiet"].split("-")
-    return a <= t < b if a < b else t >= a or t < b
+    start, end = map(minute, period.split("-"))
+    return start <= current < end if start < end else current >= start or current < end
+
+
+def quiet(r, at, zone):
+    d = datetime.fromtimestamp(at, zone)
+    return in_quiet(r["quiet"], d.hour * 60 + d.minute)
+
+
+@lru_cache(maxsize=256)
+def schedule(interval, times, period, themed):
+    slots = (
+        set(themed)
+        if themed
+        else set(range(0, 1440, interval)) | {minute(t) for t in words(times)}
+    )
+    available = [t for t in sorted(slots) if not in_quiet(period, t)]
+    # If the entire schedule falls in quiet hours, release at the end of silence.
+    return available or [minute(period.split("-")[1])]
 
 
 def next_slot(r, after, zone, topic=""):
-    times = words(r["times"])
-    themed = {
-        s.split("=")[1]
-        for s in words(r["slots"])
-        if s.split("=")[0] == topic.casefold()
-    }
-    for i in range(1, 3001):
-        at = (after // 60 + i) * 60
-        d = datetime.fromtimestamp(at, zone)
-        if d.fold:
-            continue
-        t = d.strftime("%H:%M")
-        if (
-            t in themed
-            if themed
-            else t in times or (d.hour * 60 + d.minute) % r["interval"] == 0
-        ) and not quiet(r, at, zone):
-            return at
-    return after + 86400
+    themed = tuple(
+        sorted(
+            minute(t)
+            for item in words(r["slots"])
+            for key, _, t in [item.partition("=")]
+            if key.strip() == topic.casefold()
+        )
+    )
+    slots = schedule(r["interval"], r["times"], r["quiet"], themed)
+    start = datetime.fromtimestamp(after, zone)
+    for days in range(4):
+        day = start.date() + timedelta(days=days)
+        for value in slots:
+            if not days and value <= start.hour * 60 + start.minute:
+                continue
+            # Pick the first occurrence in autumn. Round-trip skips a missing spring time.
+            wall = datetime(
+                day.year,
+                day.month,
+                day.day,
+                value // 60,
+                value % 60,
+                tzinfo=zone,
+                fold=0,
+            )
+            at = int(wall.timestamp())
+            if at > after and datetime.fromtimestamp(at, zone) == wall:
+                return at
+    raise ValueError("Не найдено время выпуска")
 
 
 def decision(r, e, at, zone, paused=False):
@@ -122,15 +161,25 @@ def snapshot(c, e, lang):
         links=links[:5],
         lang=lang if v else rows[0]["lang"],
         version=e["version"],
-        updated=bool(
-            c.execute(
-                "select 1 from jobs where event=? and state='sent' limit 1", (e["id"],)
-            ).fetchone()
-        ),
+        updated=False,
     )
 
 
+def previous_delivery(c, target, event, lang):
+    return c.execute(
+        """select payload from jobs where event=? and target=? and lang=?
+           and state in ('sent','sending') order by version desc limit 1""",
+        (event, target, lang),
+    ).fetchone()
+
+
 def enqueue(c, target, e, r, state, due, payload, manual=False):
+    previous = previous_delivery(c, target, e["id"], r["lang"])
+    payload = dict(payload, updated=bool(previous))
+    if previous and not manual and target != 1:
+        before = json.loads(previous["payload"])
+        if not significant(before, payload):
+            return 0
     return c.execute(
         """insert or ignore into jobs(target,event,version,lang,state,due,payload,manual)
  values(?,?,?,?,?,?,?,?)""",
@@ -170,8 +219,7 @@ def select(c, t, r, at, simulate=False):
             not t["active"] or (t["chat"] and e["created"] < t["active"])
         ):
             continue
-        if not simulate and e["score"] < r["threshold"]:
-            continue
+
         old = c.execute(
             "select state from jobs where event=? and version=? and lang=? and target=?",
             (e["id"], e["version"], r["lang"], t["id"]),
@@ -181,13 +229,19 @@ def select(c, t, r, at, simulate=False):
         e["score"], _ = score(c, e["id"], at)
         state, reason, due = decision(r, e, at, zone, paused)
         if old:
-            state, reason = "skip", "Уже учтено"
+            state, reason, due = "skip", "Уже учтено", 0
         if simulate and not t["active"]:
             reason += " · цель выключена"
         if state != "skip":
             payload = snapshot(c, e, r["lang"])
             if not payload["body"] and (t["chat"] or not get(c, "originals")):
-                state, reason = "skip", "Нет сводки"
+                state, reason, due = "skip", "Нет сводки", 0
+            if state != "skip" and t["chat"]:
+                previous = previous_delivery(c, t["id"], e["id"], r["lang"])
+                if previous and not significant(
+                    json.loads(previous["payload"]), payload
+                ):
+                    state, reason, due = "skip", "Без существенных изменений", 0
             if not simulate and state != "skip":
                 if enqueue(c, t["id"], e, r, state, due, payload):
                     log(c, "Отбор", f"{t['name']} · #{e['id']} · {reason}")
@@ -233,6 +287,16 @@ def release(c, t, r, at):
         if at - j["due"] > 86400:
             c.execute("update jobs set state='review' where id=?", (j["id"],))
             continue
+        if not j["manual"]:
+            current = c.execute(
+                "select version,review,updated from events where id=?", (j["event"],)
+            ).fetchone()
+            if current["version"] != j["version"] or at - current["updated"] > 86400:
+                c.execute("update jobs set state='obsolete' where id=?", (j["id"],))
+                continue
+            if current["review"] or r["mode"] == "review":
+                c.execute("update jobs set state='review' where id=?", (j["id"],))
+                continue
         if not j["manual"] and r["mode"] != "auto":
             continue
         if quiet(r, at, zone) and not (p["score"] >= r["urgent"] and r["interrupt"]):
@@ -290,7 +354,12 @@ def release(c, t, r, at):
             (issue, "sending" if t["chat"] else "sent", j["id"]),
         )
     if t["chat"]:
-        for part in parts(jobs, datetime.fromtimestamp(at, zone), get(c, "public", "")):
+        for part in parts(
+            jobs,
+            datetime.fromtimestamp(at, zone),
+            get(c, "public", ""),
+            r.get("signature", ""),
+        ):
             c.execute(
                 "insert into parts(issue,body,state,due) values(?,?,'pending',?)",
                 (issue, part, at),

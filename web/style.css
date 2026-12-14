@@ -745,3 +745,19 @@ footer {
     gap: 12px;
   }
 }
+.reader-brand {
+  max-width: min(48%, 340px);
+  gap: 9px;
+  font-size: 20px;
+  letter-spacing: -0.04em;
+}
+.reader-brand b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.reader-brand .badge {
+  flex: none;
+  margin: 0;
+  font-weight: 800;
+}

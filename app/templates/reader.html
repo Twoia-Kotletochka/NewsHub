@@ -2,7 +2,7 @@
 {% block meta %}
   <meta property="og:title" content="{{ title }}">
   <meta name="description"
-        content="{{ article.body if article else brand_name }}">
+        content="{{ article.body if article else (caption or brand_name) }}">
   <link rel="alternate" type="application/rss+xml" href="/rss.xml">
   {% if public %}<link rel="canonical" href="{{ public }}{{ request.url.path }}">{% endif %}
 {% endblock %}
@@ -11,7 +11,10 @@
 {% block body %}
   <header class="mast">
     <div class="wrap row">
-      <a href="/">{{ brand() if brand_name=='NewsHub' else brand_name }}</a>
+      <a href="/" class="reader-brand row">
+        {% if badge %}<span class="badge">{{ badge }}</span>{% endif %}
+        {% if brand_name=="NewsHub" and not badge %}{{ brand() }}{% else %}<b>{{ brand_name }}</b>{% endif %}
+      </a>
       <nav class="row">
         <a href="/"
            class="{{'current' if not q and not archive and not article}}">Главная</a>
@@ -32,12 +35,13 @@
     {% if article %}
       <article class="stack">{{ deck(article) }}
         <h1>{{ article.title }}</h1>
+        {% if article.updated %}<strong>{{ "Оновлено" if article.lang == "uk" else "Обновлено" }} · {{ stamp(article.published) }}</strong>{% endif %}
         <p>{{ article.body }}</p>
         <h3>Источники</h3>
         {% for s in article.links %}<a class="accent"
                                        rel="noopener noreferrer"
                                        href="{{ s.url }}">{{ s.name }} ↗</a>{% endfor %}
-      {% for old in article.history %}<details><summary>Ранее · {{ stamp(old.published) }}</summary><h3>{{ old.title }}</h3><p>{{ old.body }}</p></details>{% endfor %}</article>
+      {% for old in article.history %}<details><summary>Ранее · {{ stamp(old.published) }}</summary><h3>{{ old.title }}</h3><p>{{ old.body }}</p>{% for ref in old.links %}<a class="accent" href="{{ref.url}}" rel="noreferrer">{{ref.name}} ↗</a> {% endfor %}</details>{% endfor %}</article>
     {% else %}
       <div class="between">
         <h1>{{'Архив выпусков' if archive else 'Новости' if q else 'Главное за день'}}</h1>
@@ -62,4 +66,4 @@
     {% endif %}
     {% if cursor %}<a class="btn" href="?{{ q.include_query_params(cursor=cursor) }}">Ещё новости</a>{% endif %}
 {% endif %}
-<footer class="between"><small>{{ brand_name }}</small><a href="/rss.xml">{{ icon('rss', 14) }} RSS</a></footer></main>{% endblock %}
+<footer class="between"><small>{{ brand_name }}{% if caption %} · {{ caption }}{% endif %}</small><a href="/rss.xml">{{ icon('rss', 14) }} RSS</a></footer></main>{% endblock %}

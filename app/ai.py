@@ -183,6 +183,8 @@ async def summarize(id, lang):
                 result = Summary.model_validate_json(
                     response["choices"][0]["message"]["content"]
                 )
+                if result.related and result.related not in sample["candidates"]:
+                    raise ValueError()
                 if not set(result.refs) <= {r["id"] for r in rows} or re.search(
                     r"://|www\.|\b\w+\.\w{2,}\b|@", result.model_dump_json(), re.I
                 ):
@@ -237,6 +239,11 @@ async def summarize(id, lang):
                     event["version"],
                 ),
             )
+            if result.review or result.related:
+                c.execute(
+                    "update jobs set state='review' where event=? and version=? and state='queued'",
+                    (id, event["version"]),
+                )
             if result.related in nearby:
                 log(c, "Сходство", f"#{id} и #{result.related}")
 

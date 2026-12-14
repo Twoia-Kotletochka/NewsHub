@@ -22,7 +22,7 @@ ALIASES = {
 }
 WORDS = {word: k for k, v in ALIASES.items() for word in v.split()}
 RISK = re.compile(
-    "отрица|опроверг|спрост|запереч|denies|denied|unconfirmed|загиб|погиб|убит|killed|атака|удар|взрыв|вибух|explosion|alleged",
+    "отрица|опроверг|спрост|запереч|denies|denied|unconfirmed|загиб|погиб|убит|killed|атака|удар|взрыв|вибух|explosion|alleged|військов|военн|military|обстр[еі]л|shelling|ВСУ|ЗСУ|пострада|поранен|injured",
     re.I,
 )
 
@@ -107,6 +107,9 @@ def refresh(c, id):
         return
     s, why = score(c, id, now())
     review = any(RISK.search(r["title"] + " " + r["body"]) for r in rows)
+    review = (
+        review or c.execute("select review from events where id=?", (id,)).fetchone()[0]
+    )
     c.execute(
         "update events set score=?,reason=?,review=? where id=?", (s, why, review, id)
     )
@@ -121,8 +124,23 @@ def new_event(c, title, topic, region, t):
     return id
 
 
+def significant(before, after):
+    old = before["title"] + " " + before["body"]
+    new = after["title"] + " " + after["body"]
+    # A changed number or a denial can reverse a fact without changing other words.
+    return (
+        re.findall(r"\d+", old) != re.findall(r"\d+", new)
+        or bool(RISK.search(old)) != bool(RISK.search(new))
+        or len(terms(old) ^ terms(new)) >= 3
+    )
+
+
 def revise(c, id):
     c.execute("update events set version=version+1,updated=? where id=?", (now(), id))
+    c.execute(
+        "update jobs set state='review' where event=? and state='queued' and manual=1",
+        (id,),
+    )
     c.execute(
         "update jobs set state='obsolete' where event=? and state in ('review','queued') and manual=0",
         (id,),
@@ -187,14 +205,7 @@ def ingest(c, f, i):
             (i["title"], i["body"], i["modified"], fingerprint, old["id"]),
         ).rowcount:
             return 0
-        if (
-            not RISK.search(i["title"] + " " + i["body"])
-            and len(
-                terms(i["title"] + " " + i["body"])
-                ^ terms(old["title"] + " " + old["body"])
-            )
-            < 3
-        ):
+        if not significant(old, i):
             return 0
         revise(c, id)
         t = terms(i["title"])
