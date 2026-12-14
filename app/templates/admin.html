@@ -13,7 +13,7 @@
 {% endmacro %}
 {% macro submit(action,label,style='',ic='') %}<button name="action" value="{{ action }}" class="btn {{ style }}">{% if ic %}{{ icon(ic,16) }}{% endif %}{{ label }}</button>{% endmacro %}
 {% macro navlink(tab,label,ic='',style='btn') %}<a class="{{ style }}" href="/admin?tab={{ tab }}">{% if ic %}{{ icon(ic,16) }}{% endif %}{{ label }}</a>{% endmacro %}
-{% macro pagination(next) %}<div class="row">{% if page %}<a class="btn" href="?{{ q.include_query_params(page=page-1) }}">← Назад</a>{% endif %}{% if next %}<a class="btn" href="?{{ q.include_query_params(page=page+1) }}">Далее →</a>{% endif %}</div>{% endmacro %}
+{% macro pagination(next) %}<div class="row">{% if page %}<a class="btn" href="?{{ request.url.include_query_params(page=page-1).query }}">← Назад</a>{% endif %}{% if next %}<a class="btn" href="?{{ request.url.include_query_params(page=page+1).query }}">Далее →</a>{% endif %}</div>{% endmacro %}
 {% macro empty(label) %}<div class="empty">{{ label }}</div>{% endmacro %}
 {% block body %}
   <div class="veil" data-menu></div>

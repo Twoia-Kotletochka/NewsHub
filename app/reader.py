@@ -30,8 +30,11 @@ def find(c, params, archive=False):
     except ValueError:
         raise HTTPException(400)
     c.create_function("fold", 1, str.casefold)
-    cond = ["p.id<?", "at between ? and ?", "score>=?"]
-    args = [cursor, start, end, minimum]
+    cond = ["at between ? and ?", "score>=?"]
+    args = [start, end, minimum]
+    if not archive:
+        cond.append("p.id<?")
+        args.append(cursor)
     for k in ["lang", "region", "topic", "issue"]:
         if params.get(k):
             cond.append("p." + k + "=?")
@@ -50,8 +53,9 @@ def find(c, params, archive=False):
         sql = (
             "select max(id) id,issue,at,count(*) n,(select title from issues i where i.id=p.issue) title from ("
             + sql
-            + ") p group by issue"
+            + ") p group by issue having max(id)<?"
         )
+        args.append(cursor)
     rows = list(c.execute(sql + " order by id desc limit ?", (*args, limit + 1)))
     return dict(
         items=[dict(r) if archive else post(r) for r in rows[:limit]],

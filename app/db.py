@@ -27,7 +27,7 @@ CREATE TABLE feeds(
  due INTEGER DEFAULT 0,success INTEGER,count INTEGER DEFAULT 0,fresh INTEGER DEFAULT 0,failures INTEGER DEFAULT 0,error TEXT);
 CREATE INDEX poll ON feeds(state,due);
 CREATE TABLE events(id INTEGER PRIMARY KEY,title TEXT,topic TEXT,region TEXT,created INTEGER,updated INTEGER,happened INTEGER,
- score INTEGER,reason TEXT,review INTEGER,version INTEGER DEFAULT 1,saved INTEGER DEFAULT 0,terms TEXT);
+ score INTEGER,reason TEXT,review INTEGER DEFAULT 0,version INTEGER DEFAULT 1,saved INTEGER DEFAULT 0,terms TEXT);
 CREATE INDEX recent ON events(updated DESC);
 CREATE TABLE keywords(word TEXT,event INTEGER REFERENCES events,PRIMARY KEY(word,event));
 CREATE TABLE stories(id INTEGER PRIMARY KEY,feed INTEGER REFERENCES feeds,event INTEGER REFERENCES events,
@@ -126,6 +126,12 @@ def init():
             put(c, "check", seal("NewsHub"))
         if reveal(get(c, "check")) != "NewsHub":
             raise ValueError("Неверный ключ")
+        # A legacy NULL could mask an AI review request. Hold prepared drafts for review.
+        c.execute("""
+            update events set review=exists(
+              select 1 from variants v where v.event=events.id and v.version=events.version
+            ) where review is null
+        """)
         c.execute(
             "update parts set state='unknown',error='Перезапуск при отправке' where state='sending'"
         )

@@ -107,8 +107,8 @@ def refresh(c, id):
         return
     s, why = score(c, id, now())
     review = any(RISK.search(r["title"] + " " + r["body"]) for r in rows)
-    review = (
-        review or c.execute("select review from events where id=?", (id,)).fetchone()[0]
+    review = review or bool(
+        c.execute("select review from events where id=?", (id,)).fetchone()[0]
     )
     c.execute(
         "update events set score=?,reason=?,review=? where id=?", (s, why, review, id)

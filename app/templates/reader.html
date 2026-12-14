@@ -64,6 +64,6 @@
       {% endif %}
       <section class="tiles">{% for p in (items if q else items[3:]) %}<a class="tile stack" href="{{ link(p) }}">{{ deck(p) }}<h2>{{ p.title }}</h2><p>{{ p.body|truncate(160) }}</p></a>{% endfor %}</section>
     {% endif %}
-    {% if cursor %}<a class="btn" href="?{{ q.include_query_params(cursor=cursor) }}">Ещё новости</a>{% endif %}
+    {% if cursor %}<a class="btn" href="?{{ request.url.include_query_params(cursor=cursor).query }}">Ещё новости</a>{% endif %}
 {% endif %}
 <footer class="between"><small>{{ brand_name }}{% if caption %} · {{ caption }}{% endif %}</small><a href="/rss.xml">{{ icon('rss', 14) }} RSS</a></footer></main>{% endblock %}
