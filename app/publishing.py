@@ -1,0 +1,312 @@
+import json
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from .db import db, get, log, now, put
+from .events import score, stories
+
+
+def words(text):
+    return {i.strip().casefold() for i in text.split(",") if i.strip()}
+
+
+def read_rule(form, old):
+    r = old.copy()
+    for k, v in old.items():
+        if isinstance(v, bool):
+            r[k] = bool(form.get(k))
+        elif isinstance(v, int):
+            r[k] = int(form[k])
+        else:
+            r[k] = form[k].strip()[:500]
+    if (
+        r["mode"] not in ("auto", "review", "manual", "pause")
+        or r["lang"] not in ("ru", "uk")
+        or not (
+            0 <= r["threshold"] <= 100
+            and 0 <= r["urgent"] <= 100
+            and 1 <= r["interval"] <= 1440
+            and 0 <= r["limit"] <= 100
+            and r["quiet"] != "00:00-00:00"
+        )
+    ):
+        raise ValueError()
+    if r["quiet"] and len(r["quiet"].split("-")) != 2:
+        raise ValueError()
+    for t in (
+        (r["quiet"].split("-") if r["quiet"] else [])
+        + list(words(r["times"]))
+        + [s.split("=")[1] for s in words(r["slots"])]
+    ):
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
+            raise ValueError()
+    return r
+
+
+def quiet(r, at, zone):
+    if not r["quiet"]:
+        return False
+    t = datetime.fromtimestamp(at, zone).strftime("%H:%M")
+    a, b = r["quiet"].split("-")
+    return a <= t < b if a < b else t >= a or t < b
+
+
+def next_slot(r, after, zone, topic=""):
+    times = words(r["times"])
+    themed = {
+        s.split("=")[1]
+        for s in words(r["slots"])
+        if s.split("=")[0] == topic.casefold()
+    }
+    for i in range(1, 3001):
+        at = (after // 60 + i) * 60
+        d = datetime.fromtimestamp(at, zone)
+        if d.fold:
+            continue
+        t = d.strftime("%H:%M")
+        if (
+            t in themed
+            if themed
+            else t in times or (d.hour * 60 + d.minute) % r["interval"] == 0
+        ) and not quiet(r, at, zone):
+            return at
+    return after + 86400
+
+
+def decision(r, e, at, zone, paused=False):
+    if paused or r["mode"] == "pause":
+        return "skip", "Пауза", 0
+    if r["mode"] == "manual":
+        return "skip", "Вручную", 0
+    if e["score"] < r["threshold"]:
+        return "skip", "Ниже порога", 0
+    if at - e["updated"] > 86400:
+        return "skip", "Устарело", 0
+    for key in ("region", "topic"):
+        allowed = words(r[key + "s"])
+        if allowed and e[key].casefold() not in allowed:
+            return "skip", "Фильтр", 0
+    title = e["title"].casefold()
+    if any(w in title for w in words(r["exclude"])) or (
+        r["include"] and not any(w in title for w in words(r["include"]))
+    ):
+        return "skip", "Ключевые слова", 0
+    urgent = e["score"] >= r["urgent"]
+    instant = urgent and (r["interrupt"] or not quiet(r, at, zone))
+    due = at if instant else next_slot(r, at - 60, zone, e["topic"])
+    if e["review"] or r["mode"] == "review":
+        return "review", "Нужно одобрение", due
+    return "queued", "Срочно" if instant else "По расписанию", due
+
+
+def snapshot(c, e, lang):
+    v = c.execute(
+        "select * from variants where event=? and version=? and lang=?",
+        (e["id"], e["version"], lang),
+    ).fetchone()
+    rows = stories(c, e["id"])
+    if not rows:
+        return
+    links = [
+        dict(name=r["name"], url=r["url"])
+        for r in rows
+        if not v or r["id"] in json.loads(v["refs"])
+    ]
+    return dict(
+        title=v["title"] if v else e["title"],
+        body=v["body"] if v else "",
+        region=e["region"],
+        topic=e["topic"],
+        score=e["score"],
+        links=links[:5],
+        lang=lang if v else rows[0]["lang"],
+        version=e["version"],
+        updated=bool(
+            c.execute(
+                "select 1 from jobs where event=? and state='sent' limit 1", (e["id"],)
+            ).fetchone()
+        ),
+    )
+
+
+def enqueue(c, target, e, r, state, due, payload, manual=False):
+    return c.execute(
+        """insert or ignore into jobs(target,event,version,lang,state,due,payload,manual)
+ values(?,?,?,?,?,?,?,?)""",
+        (
+            target,
+            e["id"],
+            e["version"],
+            r["lang"],
+            state,
+            due,
+            json.dumps(payload, ensure_ascii=False),
+            manual,
+        ),
+    ).rowcount
+
+
+def select(c, t, r, at, simulate=False):
+    zone = ZoneInfo(get(c, "zone", "Europe/Kyiv"))
+    paused = get(c, "paused", False)
+    result = []
+    sql = """select * from events e where updated>? and exists(select 1 from stories where event=e.id
+ and coalesce(published,received)>=?)"""
+    args = [at - 86400, at - 86400]
+    if not simulate:
+        if t["chat"] or not get(c, "originals"):
+            sql += " and exists(select 1 from variants where event=e.id and version=e.version and lang=?)"
+            args.append(r["lang"])
+        if t["chat"]:
+            sql += " and exists(select 1 from stories where event=e.id and coalesce(published,received)>=?)"
+            args.append(t["active"])
+    sql += " order by score desc,updated desc"
+    for row in c.execute(sql, args):
+        e = dict(row)
+        if e["updated"] > at:
+            continue
+        if not simulate and (
+            not t["active"] or (t["chat"] and e["created"] < t["active"])
+        ):
+            continue
+        if not simulate and e["score"] < r["threshold"]:
+            continue
+        old = c.execute(
+            "select state from jobs where event=? and version=? and lang=? and target=?",
+            (e["id"], e["version"], r["lang"], t["id"]),
+        ).fetchone()
+        if old and not simulate:
+            continue
+        e["score"], _ = score(c, e["id"], at)
+        state, reason, due = decision(r, e, at, zone, paused)
+        if old:
+            state, reason = "skip", "Уже учтено"
+        if simulate and not t["active"]:
+            reason += " · цель выключена"
+        if state != "skip":
+            payload = snapshot(c, e, r["lang"])
+            if not payload["body"] and (t["chat"] or not get(c, "originals")):
+                state, reason = "skip", "Нет сводки"
+            if not simulate and state != "skip":
+                if enqueue(c, t["id"], e, r, state, due, payload):
+                    log(c, "Отбор", f"{t['name']} · #{e['id']} · {reason}")
+        if simulate:
+            result.append((e["title"], e["score"], reason, due))
+            if len(result) >= 100:
+                break
+    return result
+
+
+def approve(c, id, accept):
+    row = c.execute(
+        "select j.*,t.rule from jobs j join targets t on j.target=t.id where j.id=? and state='review'",
+        (id,),
+    ).fetchone()
+    if not row:
+        raise ValueError()
+    c.execute(
+        "update jobs set state=?,due=max(due,?),manual=1 where id=?",
+        ("queued" if accept else "rejected", now(), id),
+    )
+    log(c, "Модерация", f"#{id} " + ("Одобрено" if accept else "Отклонено"))
+
+
+def release(c, t, r, at):
+    from .telegram import parts
+
+    zone = ZoneInfo(get(c, "zone", "Europe/Kyiv"))
+    if t["chat"] and t["last"] < t["active"]:
+        c.execute(
+            "update jobs set state='obsolete' where target=? and state in ('queued','review') and event in (select id from events where created<?) and manual=0",
+            (t["id"], t["active"]),
+        )
+    if not t["active"] or get(c, "paused") or r["mode"] == "pause":
+        return
+    jobs = []
+    for j in c.execute(
+        """select * from jobs where target=? and state='queued' and due<=?
+ order by json_extract(payload,'$.score') desc,id""",
+        (t["id"], at),
+    ):
+        p = json.loads(j["payload"])
+        if at - j["due"] > 86400:
+            c.execute("update jobs set state='review' where id=?", (j["id"],))
+            continue
+        if not j["manual"] and r["mode"] != "auto":
+            continue
+        if quiet(r, at, zone) and not (p["score"] >= r["urgent"] and r["interrupt"]):
+            continue
+        if jobs and (
+            jobs[0][0]["lang"] != j["lang"] or jobs[0][1].get("draft") != p.get("draft")
+        ):
+            continue
+        if (
+            r["limit"]
+            and t["last"]
+            and j["due"] <= t["last"]
+            and not j["manual"]
+            and p["score"] < r["urgent"]
+        ):
+            c.execute(
+                "update jobs set due=? where id=?",
+                (next_slot(r, at, zone, p["topic"]), j["id"]),
+            )
+            continue
+        if r["limit"] and len(jobs) >= r["limit"] and not j["manual"]:
+            c.execute(
+                "update jobs set due=? where id=?",
+                (next_slot(r, at, zone, p["topic"]), j["id"]),
+            )
+            continue
+        jobs.append((j, p))
+    if not jobs:
+        return
+    lang = jobs[0][0]["lang"]
+    title = jobs[0][1].get("issue_title") or (
+        "Дайджест" if len(jobs) > 1 else jobs[0][1]["title"]
+    )
+    issue = c.execute(
+        "insert into issues(target,at,title,lang) values(?,?,?,?)",
+        (t["id"], at, title, lang),
+    ).lastrowid
+    for j, p in jobs:
+        if not t["chat"]:
+            c.execute(
+                "insert into posts(event,issue,at,lang,topic,region,score,payload) values(?,?,?,?,?,?,?,?)",
+                (
+                    j["event"],
+                    issue,
+                    at,
+                    p["lang"],
+                    p["topic"],
+                    p["region"],
+                    p["score"],
+                    j["payload"],
+                ),
+            )
+        c.execute(
+            "update jobs set issue=?,state=? where id=?",
+            (issue, "sending" if t["chat"] else "sent", j["id"]),
+        )
+    if t["chat"]:
+        for part in parts(jobs, datetime.fromtimestamp(at, zone), get(c, "public", "")):
+            c.execute(
+                "insert into parts(issue,body,state,due) values(?,?,'pending',?)",
+                (issue, part, at),
+            )
+    c.execute("update targets set last=? where id=?", (at, t["id"]))
+    log(c, "Выпуск", f"{t['name']} · #{issue} · {len(jobs)}")
+
+
+async def cycle():
+    with db() as c:
+        at = now()
+        if get(c, "paused") or not get(c, "ready"):
+            return
+        for t in c.execute("select * from targets where active>0"):
+            r = json.loads(t["rule"])
+            if r["mode"] not in ("pause", "manual"):
+                select(c, t, r, at)
+            release(c, t, r, at)
+        put(c, "last", at)

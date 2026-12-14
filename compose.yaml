@@ -1,0 +1,27 @@
+services:
+  newshub:
+    build: .
+    ports:
+      - "${NEWSHUB_BIND:-127.0.0.1}:${NEWSHUB_PORT:-8787}:8787"
+    environment:
+      NEWSHUB_BIND: ${NEWSHUB_BIND:-127.0.0.1}
+      NEWSHUB_AI_BASE_URL: ${NEWSHUB_AI_BASE_URL:-}
+      NEWSHUB_AI_MODEL: ${NEWSHUB_AI_MODEL:-}
+      NEWSHUB_AI_KEY_FILE: ${NEWSHUB_AI_KEY_FILE:-}
+      NEWSHUB_TELEGRAM: ${NEWSHUB_TELEGRAM:-off}
+    volumes:
+      - state:/data
+      - keys:/keys
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 2
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      options:
+        max-size: 5m
+        max-file: "3"
+volumes:
+  state:
+  keys:

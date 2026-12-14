@@ -1,0 +1,100 @@
+import asyncio
+import json
+import os
+import subprocess
+import sys
+
+from app import ai, events, feeds, publishing, reader, telegram
+from app import db as storage
+from app.db import backup, db, init, now, put, rule
+
+
+def test_release_and_restore(monkeypatch, tmp_path):
+    init()
+    with db() as c:
+        text = b"name,url\nX,https://example.org/feed\nY,https://example.org/feed"
+        rows = feeds.catalog(c, text)
+        assert rows[1]["error"]
+        feeds.save(c, rows[0])
+        assert feeds.catalog(c, feeds.export(c, "opml"))[0]["error"]
+        f = c.execute("select * from feeds").fetchone()
+        events.ingest(
+            c,
+            f,
+            dict(
+                url="https://example.org/1",
+                title="First",
+                body="Some words",
+                published=now(),
+                modified=None,
+                guid="item",
+            ),
+        )
+        put(c, "ready", True)
+        put(c, "ai", dict(ai.DEFAULT, model="test-model"))
+        put(c, "ai_key", storage.seal("temporary"))
+
+    async def fake(*args):
+        source = dict(
+            title="Test title",
+            body="Short article showing important event.",
+            topic="World",
+            region="EU",
+            refs=[1],
+            review=False,
+        )
+        return dict(choices=[dict(message=dict(content=json.dumps(source)))])
+
+    monkeypatch.setattr(ai, "request", fake)
+    asyncio.run(ai.summarize(1, "ru"))
+    asyncio.run(ai.summarize(1, "ru"))
+    with db() as c:
+        assert c.execute("select count(*) from usage").fetchone()[0] == 1
+        t = c.execute("select * from targets").fetchone()
+        r = dict(rule(True), interval=1)
+        assert publishing.select(c, t, r, now(), True)
+        assert c.execute("select count(*) from jobs").fetchone()[0] == 0
+        publishing.select(c, t, r, now())
+        publishing.release(c, t, r, now())
+        publishing.release(c, t, r, now())
+        assert len(reader.find(c, {})["items"]) == 1
+    with db() as c:
+        path = backup(c)
+    target = tmp_path / "other"
+    target.mkdir()
+    subprocess.run(
+        [sys.executable, "-m", "app.cli", "restore", str(path)],
+        env=dict(
+            os.environ, NEWSHUB_DATA=str(target), NEWSHUB_KEYS=str(storage.KEY.parent)
+        ),
+        check=True,
+    )
+    monkeypatch.setattr(storage, "FILE", target / "hub.db")
+    init()
+    with db() as c:
+        assert reader.detail(c, 1, "ru")["title"] == "Test title"
+
+
+def test_retry(monkeypatch):
+    init()
+    with db() as c:
+        put(c, "polling", True)
+        c.execute(
+            "insert into targets(chat,rule,active,verified) values('test',?,1,1)",
+            (json.dumps(dict(rule(), quiet="")),),
+        )
+        c.execute("insert into issues(target,at) values(2,?)", (now(),))
+        c.execute(
+            "insert into parts(issue,body,state,due) values(1,'test','pending',0)"
+        )
+
+    async def limited(*a, **kw):
+        raise telegram.Failure(429, 120)
+
+    monkeypatch.setattr(telegram, "call", limited)
+    monkeypatch.setattr(telegram, "allowed", lambda: True)
+    at = now()
+    asyncio.run(telegram.deliver())
+    with db() as c:
+        r = c.execute("select * from parts").fetchone()
+        assert r["state"] == "pending" and r["due"] >= at + 120

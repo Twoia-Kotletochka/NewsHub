@@ -1,0 +1,38 @@
+<div class="pair">
+  <details class="box" {{'open' if id}}>
+    <summary>{{'Изменить' if id else 'Добавить источник'}}</summary>
+    <form method="post" class="grid">
+      {{ hidden(id) }}
+      {% for k,label in [('name','Издание'),('url','RSS / Atom'),('family','Семейство'),('country','Страна'),('region','Регион'),('topic','Категория'),('lang','Язык'),('priority','Приоритет ±20'),('minutes','Интервал, мин')] %}{{ field(k,label,source[k],'url' if k=='url' else 'number' if k in ['minutes','priority'] else 'text') }}{% endfor %}
+      {{ submit('save_source', 'Сохранить', 'primary') }}
+    </form>
+  </details>
+  <section class="box stack">
+    <h2>Импорт и экспорт</h2>
+    <form method="post" enctype="multipart/form-data" class="row flow">
+      {{ hidden() }}<input type="file"
+                           name="file"
+                           accept=".csv,.opml,.xml"
+                           required>{{ submit('preview', 'Проверить') }}
+    </form>
+    <div class="row">Скачать <a class="accent"
+                                href="/admin/export/opml">OPML</a><a class="accent"
+                                                                     href="/admin/export/csv">CSV</a></div>
+  </section>
+</div>
+{% if preview %}<form method="post" class="box stack">{{ hidden() }}<h2>Предпросмотр · {{ preview|length }}</h2><div class="scroll">{% for s in preview %}{% if s.error %}<small>{{ s.error }} · {{ s.name }}</small>{% else %}{{ check('ids',s.name~' · '~s.region,True,loop.index0) }}{% endif %}{% endfor %}</div>{{ submit('import', 'Импортировать выбранные', 'primary') }}</form>{% endif %}
+<form method="post"
+      class="box stack"
+      data-confirm="Применить к выбранным источникам?">
+  {{ hidden() }}
+  <div class="between flow">
+    <h2>Каталог · {{ sources|length }}</h2>
+    <div class="row flow">
+      <button type="button" data-all>Выбрать все</button>{{ choice('state', 'Действие', {'check': 'Опросить', 'on': 'Включить', 'off': 'Пауза', 'archive': 'Архив'}, 'check') }}{{ submit('bulk', 'Применить') }}
+    </div>
+  </div>
+  {% for s in sources %}<div class="between line flow"><div>{{ check('ids',s.name~' · '~s.lang,False,s.id) }}<small>#{{ s.id }} · {{ s.region }} · {{ s.family }} · {{ s.topic }}</small></div>
+    <div><small>Успех {{ stamp(s.success) }} · {{ s.count }} записей · +{{ s.fresh }}</small><small>Опрос {{ stamp(s.due) }} · {{ s.error or {'on':'Активен','off':'Пауза','archive':'Архив'}[s.state] }}</small></div>
+    <a href="?tab=sources&id={{ s.id }}" title="Изменить">{{ icon("pencil") }}</a>
+    </div>
+  {% else %}{{ empty("Добавьте RSS или импортируйте каталог.") }}{% endfor %}</form>

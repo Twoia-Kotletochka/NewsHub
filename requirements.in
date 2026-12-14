@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+jinja2
+python-multipart
+aiohttp
+feedparser
+defusedxml
+argon2-cffi
+cryptography
+regex
+tzdata
+text-unidecode

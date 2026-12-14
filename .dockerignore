@@ -1,0 +1,17 @@
+**
+!requirements.lock
+!app/
+!app/*.py
+!app/templates/
+!app/templates/*.html
+!web/
+!web/package*.json
+!web/*.ts
+!web/*.css
+!web/public/
+!web/public/*.svg
+!web/public/*.png
+!web/public/*.ico
+!web/public/*.txt
+!web/public/*.woff2
+!web/public/theme.js

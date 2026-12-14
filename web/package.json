@@ -1,0 +1,13 @@
+{
+  "name": "newshub",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "lucide-static": "1.91.0",
+    "prettier": "3.10.3",
+    "vite": "6.4.6"
+  }
+}

@@ -1,0 +1,36 @@
+{% macro icon(id,size=18) %}
+  <svg width="{{ size }}"
+       height="{{ size }}"
+       aria-hidden="true"
+       fill="none"
+       stroke="currentColor"
+       stroke-width="1.8"
+       stroke-linecap="round"
+       stroke-linejoin="round">
+    <use href="/static/icons.svg#{{ id }}" />
+  </svg>
+{% endmacro %}
+{% macro brand() %}
+  <img class="brand" alt="NewsHub" src="/static/on-dark.svg">
+{% endmacro %}
+{% macro theme() %}<button type="button"
+                           data-theme
+                           title="Сменить тему">{{ icon("sun") }}{{ icon("moon") }}</button>{% endmacro %}
+<!DOCTYPE html>
+<html lang="{{ language|default('ru') }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ title|default("NewsHub") }}</title>
+    <link rel="icon" href="/static/favicon.ico">
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+    <script src="/static/theme.js"></script>
+    <link rel="stylesheet" href="/static/style.css">
+    <script type="module" src="/static/main.js"></script>
+    {% block meta %}{% endblock %}
+  </head>
+  <body>
+    {% block body %}{% endblock %}
+  </body>
+</html>

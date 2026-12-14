@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}<main class="login box stack"><div class="between">{{ brand() }}{{ theme() }}</div>
+<h1>{{'Восстановление' if reset else 'Первый вход' if setup else 'Вход в панель'}}</h1>
+<form method="post" class="stack">
+  {% if setup %}<p>Получите одноразовый код на сервере. Он действует 10 минут.</p><code>docker compose exec newshub python -m app.cli {{'reset' if reset else 'setup'}}</code><label>Код<input name="code" required autocomplete="one-time-code"></label>{% endif %}
+  <label>
+    {{'Новый пароль · от 12 символов' if setup else 'Пароль'}}<input type="password"
+                                                                     name="password"
+                                                                     minlength="12"
+                                                                     maxlength="256"
+                                                                     required>
+  </label>
+{% if error %}<strong>{{ error }}</strong>{% endif %}<button class="primary">{{'Сохранить и войти' if setup else 'Войти'}}</button></form>
+{% if not setup %}<a href="?reset=true">Забыли пароль?</a>{% endif %}</main>{% endblock %}

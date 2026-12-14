@@ -1,0 +1,35 @@
+{% if tab in ["automation","schedule"] %}
+  <div class="notice">Последний цикл · {{ stamp(last) }}. Расписание по {{ zone }}. Совпадающие выпуски объединяются.</div>
+  {% if simulation is defined %}<section class="box stack"><h2>Пробный цикл · {{ simtime or stamp(now) }}</h2>
+    {% for key,(before,after) in changes.items() %}<small>{{ key }} · {{ before }} → {{ after }}</small>{% endfor %}
+    <div class="scroll">{% for name,n,reason,due in simulation %}<div class="line">{{ name }}<small>{{ n }} · {{ reason }} · {{ stamp(due) }}</small></div>{% else %}{{ empty("Нет подходящих материалов") }}{% endfor %}</div></section>{% endif %}
+  <div class="pair">
+  {% for t in targets %}{% set r = t.rule %}<form method="post" class="box stack">{{ hidden(t.id) }}<h2 class="row">{{ icon('send' if t.chat else 'globe') }} {{ t.name }}</h2>
+    <small>{{ 'Следующий цикл · '~stamp(t.next) if t.active and not paused else 'Доставка выключена'}}</small>
+    <div class="pair">
+      {{ choice('mode','Режим',modes,r.mode) }}{{ choice('lang','Язык',['ru','uk'],r.lang) }}
+      {{ field('threshold','Порог',r.threshold,'number') }}{{ field('urgent','Срочные от',r.urgent,'number') }}
+      {{ field('interval','Интервал, мин',r.interval,'number') }}{{ field('limit','Лимит · 0 без ограничения',r.limit,'number') }}
+      {{ field('times','Выпуски · 08:00,21:00',r.times) }}{{ field('quiet','Тишина · 23:00-07:00',r.quiet) }}
+    </div>
+    {{ check('interrupt','Срочные прерывают тишину',r.interrupt) }}
+    <details>
+      <summary>Темы, регионы и слова</summary>
+      <div class="stack">{{ field('slots','По темам · Наука=08:00,Мир=21:00',r.slots) }}{{ field('topics','Темы через запятую',r.topics) }}{{ field('regions','Регионы',r.regions) }}{{ field('include','Включить',r.include) }}{{ field('exclude','Исключить',r.exclude) }}</div>
+    </details>
+    {{ field('time','Пробное время',simtime,'datetime-local') }}<div class="row flow">{{ submit('simulate', 'Пробный цикл', '', 'eye') }}{{ submit('rule', 'Сохранить', 'primary') }}</div></form>{% endfor %}
+{% if targets|length==1 %}<section class="box stack"><h2 class="row">{{ icon("send") }} Telegram</h2><p>Для отдельного расписания добавьте получателя. Отправка изначально отключена.</p>{{ navlink('tg', 'Настроить цели', 'plus') }}</section>{% endif %}</div>{% endif %}
+{% if tab=="issues" %}<section class="box"><h2>Черновики</h2>{% for d in drafts %}<a href="?tab=edit&id={{ d.id }}" class="between line">{{ d.title or 'Без названия' }}<small>{{ stamp(d.updated) }} · {{ d.lang }}</small></a>{% else %}{{ empty("Нет черновиков") }}{% endfor %}</section>{% endif %}
+{% if tab in ["channels","issues","schedule"] %}
+  <section class="box stack"><h2>Очередь и выпуски</h2>{% for j in jobs %}<div class="line"><small>#{{ j.id }} · {{ j.name }} · {{ j.lang }} · {{ stamp(j.due) }} · {{ {'queued':'Запланировано','review':'Одобрение','sent':'Опубликовано','sending':'Передача','rejected':'Отклонено','obsolete':'Заменено'}[j.state]}}</small>
+    <details>
+      <summary>{{ j.title }}</summary>
+      <p>{{ j.body }}</p>
+    </details>
+  {% if j.state=="review" %}<form method="post" class="row">{{ hidden(j.id) }}{{ submit('approve', 'Одобрить', 'primary') }}{{ submit('reject', 'Отклонить') }}</form>{% endif %}</div>{% else %}{{ empty("Очередь пуста") }}{% endfor %}{{ pagination(jobs|length==50) }}</section>
+{% endif %}
+{% if tab=="channels" %}<section class="box"><h2>Доставка Telegram</h2>{% for p in parts %}<div class="line"><small>{{ p.name }} · #{{ p.issue }} · {{ p.state }} · {{ p.error or 'OK' }} · попыток {{ p.attempts }} · {{ stamp(p.due) }}</small>
+  {% if p.state in ["failed","unknown"] %}<form method="post"
+                                                class="row"
+                                                data-confirm="Сверили отправку с получателем?">{{ hidden(p.id) }}{{ submit('retry', 'Повторить часть') }}{{ submit('confirm', 'Уже доставлено') }}</form>{% endif %}</div>{% else %}{{ empty("Нет доставок") }}{% endfor %}</section>{% endif %}
+{% if tab=="stats" %}<section class="box"><h2>Журнал действий и ошибок</h2>{% for row in logs %}<div class="line"><small>{{ stamp(row.at) }} · {{ row.kind }}</small>{{ row.message }}</div>{% endfor %}{{ pagination(logs|length==100) }}</section>{% endif %}

@@ -1,0 +1,53 @@
+{% if tab=="setup" %}<section class="box stack"><h2>Первый запуск</h2><p>Откройте нужные разделы и возвращайтесь сюда по ссылке над заголовком. Интеграции можно пропустить.</p>
+  {% for key,name in [('settings','Язык и часовой пояс'),('sources','Добавить источники'),('ai','Подключить ИИ'),('tg','Получатели Telegram'),('automation','Проверить отбор')] %}<a class="between line" href="?tab={{ key }}">{{ loop.index }}. {{ name }}{{ icon("arrow-right") }}</a>{% endfor %}
+  <form method="post">
+    {{ hidden() }}{{ submit('ready', 'Активировать расписание', 'primary') }}
+  </form>
+  </section>
+{% elif tab=="settings" %}
+  <form method="post" class="box stack">
+    {{ hidden() }}
+    <h2>Редакция</h2>
+    <div class="grid">{{ choice('zone','Часовой пояс',zones,zone) }}{{ choice('language','Язык выпусков',['ru','uk'],language) }}{{ field('focus','Приоритетные регионы',focus) }}{{ field('brand','Название сайта',brand_name) }}{{ field('public','Публичный адрес HTTPS',public,'url') }}</div>
+    {{ check('originals','Разрешить сайту заголовки оригиналов без сводок',originals) }}{{ submit('settings', 'Сохранить', 'primary') }}
+  </form>
+  <section class="box stack">
+    <h2>Хранилище</h2>
+    <p>SQLite · {{ size }} МБ. Автоматически сохраняются семь последних копий.</p>
+    <form method="post">
+      {{ hidden() }}{{ submit('backup', 'Создать копию', '', 'database') }}
+    </form>
+  </section>
+{% elif tab=="ai" %}
+  <section class="box stack">
+    <div class="between flow">
+      <h2>{{ ai_status }}</h2>
+      <form method="post">
+        {{ hidden() }}{{ submit('probe', 'Проверить каталог') }}
+      </form>
+    </div>
+    <small>Ключ {{'подключён' if key else 'не задан'}} · Стоимость неизвестна</small>
+  {% for count,tokens in usage %}<span>{{'Сегодня' if loop.first else 'За месяц'}} · {{ count }} запросов · {{ tokens }} токенов с резервом</span>{% endfor %}</section>
+  <form method="post" class="box stack">
+    {{ hidden() }}
+    {{ check('enabled','Готовить сводки автоматически',cfg.enabled) }}{{ check('json_mode','JSON mode',cfg.json_mode) }}
+    <div class="grid">
+      {{ field('base','Адрес API с /v1',cfg.base,'url') }}{{ field('model','Модель',cfg.model) }}{{ field('key', 'Заменить ключ', '', 'password') }}
+    {% for k,label in [('daily','Запросов в день'),('monthly','В месяц'),('day_tokens','Токенов в день'),('month_tokens','В месяц'),('minimum','Порог отбора')] %}{{ field(k,label,cfg[k],'number') }}{% endfor %}</div>
+    <details><summary>Инструкции модели</summary>{% for k,t in cfg.prompts.items() %}<label>{{ k }}<textarea rows="3" name="{{k}}">{{t}}</textarea></label>{% endfor %}</details>{{ submit('ai', 'Сохранить', 'primary') }}</form>
+{% elif tab=="tg" %}
+  <div class="notice">{{'Рабочий режим' if allowed else 'Режим проверки · реальные отправки и команды выключены'}}</div>
+  <div class="pair">
+    <form method="post" class="box stack">
+      {{ hidden() }}
+      <h2>Бот · {{'задан' if bot else 'не подключён'}}</h2>
+      {{ field('token', 'Новый токен', '', 'password') }}{{ field('admins','ID управляющих через запятую',admins) }}{{ submit('tg', 'Сохранить', 'primary') }}
+    </form>
+    <form method="post" class="box stack">
+      {{ hidden() }}
+      <h2>Получатель</h2>
+      {{ field('name', 'Название') }}{{ field('chat', 'Числовой ID чата') }}{{ submit('target', 'Добавить', '', 'plus') }}
+    </form>
+  </div>
+  {% for t in targets if t.chat %}<form method="post" class="box stack">{{ hidden(t.id) }}<h2>{{ t.name }}</h2><small>{{ t.chat }} · {{'Проверено' if t.verified else 'Не проверено'}} · {{'Включено' if t.active else 'Выключено'}}</small>
+    <div class="row flow">{{ submit('verify', 'Проверить права') }}{{ navlink('automation', 'Правила') }}{% if t.active %}{{ submit('disable', 'Отключить') }}{% elif allowed and t.verified %}{{ submit('enable', 'Включить', 'primary') }}{% endif %}</div></form>{% endfor %}{% endif %}

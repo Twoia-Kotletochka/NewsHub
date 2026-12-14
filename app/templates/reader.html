@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block meta %}
+  <meta property="og:title" content="{{ title }}">
+  <meta name="description"
+        content="{{ article.body if article else brand_name }}">
+  <link rel="alternate" type="application/rss+xml" href="/rss.xml">
+  {% if public %}<link rel="canonical" href="{{ public }}{{ request.url.path }}">{% endif %}
+{% endblock %}
+{% macro link(p) %}/news/{{ p.id }}?lang={{ p.lang|urlencode }}{% endmacro %}
+{% macro deck(p) %}<small><strong>{{ p.topic }}</strong> · {{ stamp(p.published) }} · {{ p.region }}</small>{% endmacro %}
+{% block body %}
+  <header class="mast">
+    <div class="wrap row">
+      <a href="/">{{ brand() if brand_name=='NewsHub' else brand_name }}</a>
+      <nav class="row">
+        <a href="/"
+           class="{{'current' if not q and not archive and not article}}">Главная</a>
+      {% for name in ['Украина','Мир','Технологии','Экономика'] %}{% set key = 'region' if loop.index<=2 else 'topic' %}<a class="{{ 'current' if q.get(key)==name}}"
+                                                                                                                         href="/?{{ key }}={{ name }}">{{ name }}</a>{% endfor %}</nav>
+      <div class="row tools">
+        <button data-search title="Поиск">{{ icon("search") }}</button>{{ theme() }}<a class="btn" href="/archive" title="Архив">{{ icon('archive', 16) }}<span>Архив</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="wrap stack">
+    <form id="search"
+          action="/"
+          class="row flow"
+          {% if not q or article %}hidden{% endif %}>
+      <input name="q" placeholder="Поиск новостей" value="{{ q.q }}">
+    {% for k,label in [('topic','Рубрика'),('region','Регион'),('lang','Язык')] %}<select name="{{ k }}" aria-label="{{ label }}"><option value="">{{ label }}</option>{% for v in opts[k] %}<option {{ 'selected' if q.get(k)==v}}>{{ v }}</option>{% endfor %}</select>{% endfor %}<button class="primary">Найти</button></form>
+    {% if article %}
+      <article class="stack">{{ deck(article) }}
+        <h1>{{ article.title }}</h1>
+        <p>{{ article.body }}</p>
+        <h3>Источники</h3>
+        {% for s in article.links %}<a class="accent"
+                                       rel="noopener noreferrer"
+                                       href="{{ s.url }}">{{ s.name }} ↗</a>{% endfor %}
+      {% for old in article.history %}<details><summary>Ранее · {{ stamp(old.published) }}</summary><h3>{{ old.title }}</h3><p>{{ old.body }}</p></details>{% endfor %}</article>
+    {% else %}
+      <div class="between">
+        <h1>{{'Архив выпусков' if archive else 'Новости' if q else 'Главное за день'}}</h1>
+        <small>{{ stamp(now,'%d.%m.%Y') }}</small>
+      </div>
+      {% if q.issue and items and items[0].issue_title %}<h2>{{ items[0].issue_title }}</h2><p>{{ items[0].intro }}</p>{% endif %}{% if not items %}<div class="box empty">{{'Ничего не найдено' if q else 'Публикаций пока нет'}}</div>
+    {% elif archive %}{% for issue in items %}<a class="box between" href="/?issue={{ issue.issue }}">{{ issue.title }}<small>{{ stamp(issue.at) }} · {{ issue.n }}</small></a>{% endfor %}
+    {% else %}
+      {% if not q %}
+        <div class="front">
+          <div class="hero stack">
+            <b class="badge">{{ icon('zap', 15) }} В фокусе</b>
+            {% for p in items[:3] %}<a class="slide"
+                                       href="{{ link(p) }}"
+                                       {{'hidden' if not loop.first}}>{{ deck(p) }}<h2>{{ p.title }}</h2></a>{% endfor %}
+            {% if items|length>1 %}<div class="between"><div class="row">{% for p in items[:3] %}<i class="dot {{'active' if loop.first}}"></i>{% endfor %}</div><div class="row"><button data-slide="-1" title="Назад">{{ icon("chevron-left") }}</button><button data-slide="1" title="Далее">{{ icon("chevron-right") }}</button></div></div>{% endif %}</div>
+          <section class="box"><h2><strong>●</strong>  Лента новостей</h2>{% for p in items[:5] %}<a class="line" href="{{ link(p) }}"><small><strong>{{ stamp(p.published,'%H:%M') }}</strong> · {{ p.region }}</small><h3>{{ p.title }}</h3></a>{% endfor %}</section></div>
+        {% if items|length>3 %}<div class="between"><h2>Ещё новости</h2><a class="accent"
+                                                                           href="/?q=">Все новости →</a></div>{% endif %}
+      {% endif %}
+      <section class="tiles">{% for p in (items if q else items[3:]) %}<a class="tile stack" href="{{ link(p) }}">{{ deck(p) }}<h2>{{ p.title }}</h2><p>{{ p.body|truncate(160) }}</p></a>{% endfor %}</section>
+    {% endif %}
+    {% if cursor %}<a class="btn" href="?{{ q.include_query_params(cursor=cursor) }}">Ещё новости</a>{% endif %}
+{% endif %}
+<footer class="between"><small>{{ brand_name }}</small><a href="/rss.xml">{{ icon('rss', 14) }} RSS</a></footer></main>{% endblock %}
