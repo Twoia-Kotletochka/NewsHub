@@ -301,6 +301,44 @@ def parse_results(content, items):
     return results
 
 
+def summary_terms(title, body):
+    # Compare translations in a shared language, allowing for inflected endings.
+    words = re.findall(
+        r"\b(?:[а-яёіїєґa-z]{5,}|\d{2,})\b", (title + " " + body).casefold()
+    )
+    return {word if word.isdecimal() else word[:5] for word in words}
+
+
+def similar_summary(c, item, result):
+    """Suggest an editorial comparison only. Never merge sources by summary."""
+    terms = summary_terms(result.title, result.body)
+    if len(terms) < 12:
+        return 0
+    match, best = 0, 0
+    for row in c.execute(
+        """select v.event,v.title,v.body from events e join variants v
+        on v.event=e.id and v.version=e.version
+        where e.updated>=? and e.id!=? and v.lang=?
+        order by e.updated desc,e.id desc limit 500""",
+        (now() - 86400, item.event, item.lang),
+    ):
+        other = summary_terms(row["title"], row["body"])
+        common = terms & other
+        if len(common) < 12:
+            continue
+        overlap = len(common) / min(len(terms), len(other))
+        # A shared day or year alone adds little evidence.
+        quantity = any(
+            t.isdecimal()
+            and len(t) >= 3
+            and not (len(t) == 4 and t.startswith(("19", "20")))
+            for t in common
+        )
+        if overlap >= (0.60 if quantity else 0.70) and overlap > best:
+            match, best = row["event"], overlap
+    return match
+
+
 def store_summary(c, item, result):
     key = (item.event, item.version, item.lang)
     current = c.execute(
@@ -311,7 +349,8 @@ def store_summary(c, item, result):
     reason = review_reason(result, item.sources, item.lang)
     if not reason and RISK.search(result.title + " " + result.body):
         reason = "Чувствительная тема или опровержение"
-    if not reason and result.related:
+    related = result.related or similar_summary(c, item, result)
+    if not reason and related:
         reason = "Возможный повтор"
     if not reason and result.review:
         reason = "ИИ рекомендует проверку"
@@ -324,7 +363,7 @@ def store_summary(c, item, result):
     )
     c.execute(
         "insert or replace into ai_checks values(?,?,?,?,?)",
-        (*key, reason, result.related),
+        (*key, reason, related),
     )
     c.execute(
         "update events set topic=?,region=?,review=max(coalesce(review,0),?) where id=? and version=?",
@@ -336,8 +375,8 @@ def store_summary(c, item, result):
             key[:2],
         )
         log(c, "Модерация", f"#{item.event} · {reason}")
-    if result.related:
-        log(c, "Сходство", f"#{item.event} и #{result.related}")
+    if related:
+        log(c, "Сходство", f"#{item.event} и #{related}")
 
 
 def retry_delay(header):

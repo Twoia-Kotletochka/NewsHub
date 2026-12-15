@@ -179,3 +179,43 @@ def test_translation_and_sensitive_topics():
     assert not ai.review_reason(summary, source, "ru")
     for title in ["Ceasefire announced", "Режим прекращения огня", "Припинення вогню"]:
         assert events.RISK.search(title)
+
+
+def test_translated_overlap_only_flags_for_editor():
+    init()
+    with db() as c:
+        first = add_story(c, "announcement")
+        second = add_story(c, "financing")
+        c.execute("update stories set body='Объём финансирования 200 миллионов гривен'")
+        a = ai.collect_article(c, first, "ru")
+        b = ai.collect_article(c, second, "ru")
+        body = (
+            "Правительство направило более 200 миллионов гривен семьям ветеранов "
+            "для получения компенсации на приобретение жилья до конца декабря."
+        )
+        left = ai.Summary(
+            **dict(reply(first), title="Семьи получат выплаты", body=body)
+        )
+        right = ai.Summary(
+            **dict(reply(second), title="Финансирование жилья", body=body)
+        )
+        ai.store_summary(c, a, left)
+        assert ai.similar_summary(c, a, left) == 0
+        assert ai.similar_summary(c, ai.collect_article(c, second, "uk"), right) == 0
+        ai.store_summary(c, b, right)
+        check = c.execute(
+            "select related,reason from ai_checks where event=?", (second,)
+        ).fetchone()
+        assert tuple(check) == (first, "Возможный повтор")
+        assert c.execute("select count(distinct event) from stories").fetchone()[0] == 2
+        assert c.execute("select review from events where id=?", (second,)).fetchone()[
+            0
+        ]
+        unrelated = ai.Summary(
+            **dict(
+                reply(second),
+                title="Выплаты семьям",
+                body="В декабре пройдёт встреча семей ветеранов по вопросу компенсации на приобретение городского жилья за 200 миллионов гривен.",
+            )
+        )
+        assert not ai.similar_summary(c, b, unrelated)
