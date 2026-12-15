@@ -22,17 +22,7 @@
 {% if targets|length==1 %}<section class="box stack"><h2 class="row">{{ icon("send") }} Telegram</h2><p>Для отдельного расписания добавьте получателя. Отправка изначально отключена.</p>{{ navlink('tg', 'Настроить цели', 'plus') }}</section>{% endif %}</div>{% endif %}
 {% if tab=="issues" %}<section class="box"><h2>Черновики</h2>{% for d in drafts %}<a href="?tab=edit&id={{ d.id }}" class="between line">{{ d.title or 'Без названия' }}<small>{{ stamp(d.updated) }} · {{ d.lang }}</small></a>{% else %}{{ empty("Нет черновиков") }}{% endfor %}</section>{% endif %}
 {% if tab in ["channels","issues","schedule"] %}
-  <section class="box stack"><h2>Очередь и выпуски</h2>{% for j in jobs %}<div class="line"><small>#{{ j.id }} · {{ j.name }} · {{ j.lang }} · {{ stamp(j.due) }} · {{ {'queued':'Запланировано','review':'Одобрение','sent':'Опубликовано','sending':'Передача','rejected':'Отклонено','obsolete':'Заменено'}[j.state]}}</small>
-    <details>
-      <summary>{{ j.title }}</summary>
-      <p>{{ j.body }}</p>
-      {% if j.reason %}<strong>{{ j.reason }}</strong>{% endif %}
-      <div class="row flow">
-        <a class="accent" href="?tab=event&id={{ j.event }}">Источники #{{ j.event }}</a>
-        {% if j.related %}<a class="accent" href="?tab=event&id={{ j.related }}">Сравнить с #{{ j.related }}</a>{% endif %}
-      </div>
-    </details>
-  {% if j.state=="review" %}<form method="post" class="row">{{ hidden(j.id) }}{{ submit('approve', 'Одобрить', 'primary') }}{{ submit('reject', 'Отклонить') }}</form>{% endif %}</div>{% else %}{{ empty("Очередь пуста") }}{% endfor %}{{ pagination(jobs|length==50) }}</section>
+  {% include "queue.html" %}
 {% endif %}
 {% if tab=="channels" %}<section class="box"><h2>Доставка Telegram</h2>{% for p in parts %}<div class="line"><small>{{ p.name }} · #{{ p.issue }} · {{ p.state }} · {{ p.error or 'OK' }} · попыток {{ p.attempts }} · {{ stamp(p.due) }}</small>
   {% if p.state in ["failed","unknown"] %}<form method="post"

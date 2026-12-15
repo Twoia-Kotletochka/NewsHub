@@ -50,7 +50,10 @@ def review_reason(summary, sources, lang):
     if not re.search("[а-яА-Я]", summary.body):
         return "Требуется проверка языка"
     foreign_letters = "[іїєґ]" if lang == "ru" else "[ыэёъ]"
-    if re.search(foreign_letters, text, re.I):
+    translated = " ".join((text, summary.topic, summary.region))
+    if re.search(foreign_letters, translated, re.I) or re.search(
+        r"[а-яёіїєґ][a-z]|[a-z][а-яёіїєґ]", translated, re.IGNORECASE
+    ):
         return "Смешение языков"
     if lang == "ru" and re.search(
         r"\b(?:МЗС|Угорщин[а-я]*|Туреччин[а-я]*|Словаччин[а-я]*)\b", text, re.IGNORECASE
@@ -234,6 +237,7 @@ def instructions(cfg, lang):
         "related равен 0, если нет уверенности в полном совпадении события. "
         "Сохрани модальность и атрибуцию. Не представляй прогноз, намерение или заявление как свершившийся факт. "
         "Используй общепринятые на целевом языке имена и географические названия. "
+        "Переводи также должности, названия стран и организаций. Проверь, не остались ли фрагменты исходного языка. "
         "Не придумывай сокращения. При сомнениях сохрани полное название и отметь review=true. "
         "Не добавляй имена, должности, числа, причины, выводы и даты из памяти. "
         "Для короткой выдержки достаточно одного предложения, не повторяй мысль для длины. "
@@ -308,11 +312,32 @@ def summary_terms(title, body):
     return {word if word.isdecimal() else word[:5] for word in words}
 
 
+def title_phrases(title):
+    words = re.findall(r"\w+", title.casefold())
+    return {
+        tuple(words[i : i + 5])
+        for i in range(len(words) - 4)
+        if len(words[i]) > 2 and len(words[i + 4]) > 2
+    }
+
+
+def named_areas(title):
+    # Similar local reports can share a template across different regions.
+    return {
+        name[:6]
+        for name in re.findall(
+            r"\b([а-яёіїєґ-]{5,})\s+(?:област|район)\w*", title.casefold()
+        )
+    }
+
+
 def similar_summary(c, item, result):
     """Suggest an editorial comparison only. Never merge sources by summary."""
     terms = summary_terms(result.title, result.body)
-    if len(terms) < 12:
+    if len(terms) < 10:
         return 0
+    phrases = title_phrases(result.title)
+    areas = named_areas(result.title)
     match, best = 0, 0
     for row in c.execute(
         """select v.event,v.title,v.body from events e join variants v
@@ -323,7 +348,10 @@ def similar_summary(c, item, result):
     ):
         other = summary_terms(row["title"], row["body"])
         common = terms & other
-        if len(common) < 12:
+        if len(common) < 10:
+            continue
+        other_areas = named_areas(row["title"])
+        if areas and other_areas and areas.isdisjoint(other_areas):
             continue
         overlap = len(common) / min(len(terms), len(other))
         # A shared day or year alone adds little evidence.
@@ -333,7 +361,9 @@ def similar_summary(c, item, result):
             and not (len(t) == 4 and t.startswith(("19", "20")))
             for t in common
         )
-        if overlap >= (0.60 if quantity else 0.70) and overlap > best:
+        same_phrase = bool(phrases & title_phrases(row["title"]))
+        similar = len(common) >= 12 and overlap >= (0.60 if quantity else 0.70)
+        if (similar or same_phrase) and overlap > best:
             match, best = row["event"], overlap
     return match
 

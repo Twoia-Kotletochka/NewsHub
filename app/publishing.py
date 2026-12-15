@@ -253,16 +253,14 @@ def select(c, t, r, at, simulate=False):
 
 
 def approve(c, id, accept):
-    row = c.execute(
-        "select j.*,t.rule from jobs j join targets t on j.target=t.id where j.id=? and state='review'",
-        (id,),
-    ).fetchone()
-    if not row:
-        raise ValueError()
-    c.execute(
-        "update jobs set state=?,due=max(due,?),manual=1 where id=?",
-        ("queued" if accept else "rejected", now(), id),
+    changed = c.execute(
+        """update jobs set state=?,due=max(due,?),manual=1
+        where id=? and state='review' and
+        (?=0 or version=(select version from events where id=jobs.event))""",
+        ("queued" if accept else "rejected", now(), id, accept),
     )
+    if not changed.rowcount:
+        raise ValueError()
     log(c, "Модерация", f"#{id} " + ("Одобрено" if accept else "Отклонено"))
 
 

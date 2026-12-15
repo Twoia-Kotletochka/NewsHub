@@ -761,3 +761,93 @@ footer {
   margin: 0;
   font-weight: 800;
 }
+
+.alerts {
+  position: relative;
+  margin-right: 8px;
+}
+.alerts b {
+  position: absolute;
+  top: -9px;
+  right: -14px;
+  min-width: 16px;
+  border-radius: 10px;
+  padding: 1px 4px;
+  color: #100d06;
+  background: var(--accent);
+  font-size: 10px;
+  text-align: center;
+}
+#queue {
+  scroll-margin-top: 84px;
+}
+.queue-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.queue-tabs a {
+  color: var(--sub);
+  padding: 5px 0 11px;
+  border-bottom: 2px solid transparent;
+  font-size: 13px;
+}
+.queue-tabs b {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.queue-tabs a[aria-current], .queue-tabs a:hover {
+  color: var(--link);
+  border-color: var(--accent);
+}
+.queue-search {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.queue-item summary {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.job-links, .comparison {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.comparison {
+  display: block;
+  padding: 12px;
+  background: var(--field);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+}
+.job-reason {
+  color: var(--sub);
+  font-size: 13px;
+  gap: 7px;
+}
+.job-status {
+  font-weight: 600;
+}
+.queue-actions form {
+  gap: 8px;
+}
+.queue-actions .btn {
+  font-size: 13px;
+  padding: 7px 11px;
+}
+@media (max-width: 760px) {
+  .queue-actions form {
+    width: 100%;
+  }
+  .queue-actions .btn {
+    flex: auto;
+    padding: 8px 6px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .queue-tabs {
+    gap: 4px 13px;
+  }
+}

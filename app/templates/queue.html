@@ -1,0 +1,78 @@
+<section id="queue" class="box stack">
+  <div class="between flow">
+    <h2>Очередь и выпуски</h2>
+    <small>Найдено · {{ job_total }}</small>
+  </div>
+  <nav class="queue-tabs" aria-label="Статус публикации">
+    {% for key, title, count, url in job_tabs %}
+      <a href="{{ url }}" {% if key == job_state %}aria-current="page"{% endif %}>{{ title }} <b>{{ count }}</b></a>
+    {% endfor %}
+  </nav>
+  <form class="queue-search" action="/admin#queue">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input type="hidden" name="state" value="{{ job_state }}">
+    <label>Поиск по тексту
+      <input type="search" name="search" maxlength="160" placeholder="Заголовок или сводка" value="{{ q.search }}">
+    </label>
+    {% if job_state in ('', 'review') %}
+      <label>Причина проверки
+        <select name="reason">
+          <option value="">Все причины</option>
+          {% if job_reason and job_reason not in dict(reasons) %}<option selected value="{{ job_reason }}">{{ job_reason }} · 0</option>{% endif %}
+          {% for name, n in reasons %}
+            <option value="{{ name }}" {{ 'selected' if name == job_reason }}>{{ name }} · {{ n }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    {% endif %}
+    {% if targets|length > 1 %}
+      <label>Площадка
+        <select name="target"><option value="">Все площадки</option>
+          {% for t in targets %}<option value="{{ t.id }}" {{ 'selected' if t.id == job_target }}>{{ t.name }}</option>{% endfor %}
+        </select>
+      </label>
+    {% endif %}
+    <div class="row">
+      <button class="btn" type="submit">{{ icon('search',16) }} Найти</button>
+      {% if q.search or job_target or job_reason %}<a class="accent" href="?tab={{ tab }}&state={{ job_state }}#queue">Сбросить</a>{% endif %}
+    </div>
+  </form>
+  <div>
+    {% for j in jobs %}
+      {% set review = j.state == 'review' %}
+      <div class="line queue-item">
+        <div class="between flow">
+          <small>#{{ j.id }} · {{ j.name }} · {{ j.lang|upper }} · {{ stamp(j.due) }}</small>
+          <small class="job-status {{ 'accent' if review }}">{{ job_states[j.state] }}</small>
+        </div>
+        <details>
+          <summary>{{ j.story.title }}</summary>
+          <p>{{ j.story.body }}</p>
+          {% if j.related_title %}
+            <a class="comparison" href="?tab=event&id={{ j.related }}">
+              <small>Сравнить с событием #{{ j.related }}</small>{{ j.related_title }} ↗
+            </a>
+          {% endif %}
+          <div class="row flow job-links">
+            <a class="accent" href="?tab=event&id={{ j.event }}">Материалы #{{ j.event }}</a>
+            {% for ref in j.story.links %}<a target="_blank" rel="noreferrer" href="{{ ref.url }}">{{ ref.name }} ↗</a>{% endfor %}
+          </div>
+        </details>
+        {% if review %}
+          <div class="between flow queue-actions">
+            <div class="row job-reason">{{ icon("shield",15) }} {{ j.reason }}</div>
+            <form method="post" class="row flow">
+              {{ hidden(j.id) }}
+              <a class="btn" href="?tab=edit&{% if j.story.draft %}id={{ j.story.draft }}{% else %}event={{ j.event }}&lang={{ j.lang }}&target={{ j.target }}{% endif %}">{{ icon('pencil',15) }} Редактор</a>
+              {{ submit('reject', 'Отклонить') }}
+              {% if j.version == j.current_version %}{{ submit('approve', 'Одобрить', 'primary', 'check') }}{% endif %}
+            </form>
+          </div>
+        {% endif %}
+      </div>
+    {% else %}
+      {{ empty("По этим фильтрам ничего не найдено" if q.search or job_reason or job_state or job_target else "Очередь пуста") }}
+    {% endfor %}
+  </div>
+  {% if page or job_next %}{{ pagination(job_next) }}{% endif %}
+</section>

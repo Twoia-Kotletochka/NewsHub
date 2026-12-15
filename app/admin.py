@@ -8,7 +8,7 @@ import regex
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 
-from . import ai, events, feeds
+from . import ai, events, feeds, moderation
 from . import db as storage
 from . import publishing as pub
 from .db import backup, db, get, log, now, put, rule, seal
@@ -170,6 +170,9 @@ def context(c, q, tab, id, page):
     start = int(today.timestamp()) - (int(q.get("days", 1)) - 1) * 86400
     data = dict(
         nav=NAV,
+        pending_reviews=c.execute(
+            "select count(*) from jobs where state='review'"
+        ).fetchone()[0],
         labels=TITLES,
         tab=tab,
         q=q,
@@ -266,25 +269,23 @@ def context(c, q, tab, id, page):
             draft=d or dict(title=first.get("title", ""), body=first.get("body", "")),
             planned=get(c, f"draft_time:{id}", "") if d else "",
             ids=ids,
-            dest=json.loads(d["targets"]) if d else [1],
+            dest=json.loads(d["targets"]) if d else [int(q.get("target", 1))],
             lang=lang,
             snapshots=snapshots,
         )
-    if tab in ("issues", "channels", "schedule", "stats", "tg"):
+    if tab in ("issues", "channels", "schedule"):
+        data.update(moderation.queue(c, q, tab, page))
+    if tab == "issues":
         data["drafts"] = list(
             c.execute("select * from drafts order by updated desc limit 100")
         )
-        data["jobs"] = list(
-            c.execute(
-                "select j.*,t.name,a.reason,a.related,json_extract(payload,'$.title') title,json_extract(payload,'$.body') body from jobs j join targets t on t.id=j.target left join ai_checks a on a.event=j.event and a.version=j.version and a.lang=j.lang order by (state='review') desc,j.id desc limit 50 offset ?",
-                (page * 50,),
-            )
-        )
+    if tab == "channels":
         data["parts"] = list(
             c.execute(
                 "select p.*,t.name from parts p join issues i on i.id=p.issue join targets t on t.id=i.target order by p.id desc limit 50"
             )
         )
+    if tab == "stats":
         data["logs"] = list(
             c.execute(
                 "select * from log order by id desc limit 100 offset ?", (page * 100,)
@@ -461,7 +462,18 @@ def change(c, action, f, id, tab, request):
     elif action in ("draft", "publish"):
         return editorial(c, f, id, zone)
     elif action in ("approve", "reject"):
-        pub.approve(c, id, action == "approve")
+        params = moderation.filters(request.query_params)
+        params["page"] = request.query_params.get("page", "0")
+        try:
+            pub.approve(c, id, action == "approve")
+        except ValueError:
+            return redirect(
+                tab, error="Задание изменилось. Проверьте текущую версию.", **params
+            )
+        log(c, "Панель", action + " #" + str(id))
+        return redirect(
+            tab, ok="Одобрено" if action == "approve" else "Отклонено", **params
+        )
     elif action in ("rule", "simulate"):
         t = c.execute("select * from targets where id=?", (id,)).fetchone()
         old = json.loads(t["rule"])

@@ -46,8 +46,8 @@
                 title="Поиск">{{ icon("search") }}</button><a href="/"
                                                               title="На сайт"><span>На сайт ↗</span>
         <div class="mobile">{{ icon("globe") }}</div>
-        </a>{{ theme() }}<a href="?tab=channels"
-                            title="Публикации">{{ icon("bell") }}</a><a class="avatar"
+        </a>{{ theme() }}<a class="alerts" href="?tab=channels&state=review"
+                            aria-label="На проверке · {{ pending_reviews }}" title="На проверке · {{ pending_reviews }}">{{ icon("bell") }}{% if pending_reviews %}<b>{{ pending_reviews }}</b>{% endif %}</a><a class="avatar"
                                                                         href="?tab=settings">NH</a>
       </div>
     </header>
