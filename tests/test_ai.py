@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 from app import ai, events, feeds
 from app.db import db, get, init, put, seal
@@ -41,8 +42,6 @@ def test_validation(monkeypatch):
 
 
 def test_review_for_legacy_events(monkeypatch):
-    import json
-
     init()
     with db() as c:
         put(c, "ai", dict(ai.DEFAULT, model="fixture"))
@@ -123,3 +122,16 @@ def test_translation_needs_review():
     summary.title = "Открытие парка"
     summary.body = "В городе открыли новый парк в в центре."
     assert ai.review_reason(summary, sources, "ru")
+
+
+def test_language_is_explicit_in_each_event_and_retry():
+    for lang, language in ai.OUTPUT_LANGUAGES.items():
+        items = [ai.Article(i, 1, lang, [], {}, True) for i in (1, 2)]
+        pair = ai.completion(ai.DEFAULT, items)
+        payload = json.loads(pair["messages"][1]["content"])
+        assert [p["output_language"] for p in payload] == [language, language]
+        assert all("title, body, topic and region" in p["task"] for p in payload)
+        items[0].retrying = True
+        single = ai.completion(ai.DEFAULT, items[:1])
+        assert json.loads(single["messages"][1]["content"]) == payload[0]
+        assert ai.TRANSLATION_CHECK[lang] in payload[0]["task"]

@@ -165,6 +165,13 @@ def by_model(c):
     )
 
 
+OUTPUT_LANGUAGES = {"ru": "Russian (русский)", "uk": "Ukrainian (українська)"}
+TRANSLATION_CHECK = {
+    "ru": "Переведи все поля на русский язык, включая названия стран и должностей. Проверь, что не осталось украинских слов и букв і, ї, є, ґ.",
+    "uk": "Переклади всі поля українською, зокрема назви країн і посад. Перевір, що не залишилося російських слів і літер ы, э, ё, ъ.",
+}
+
+
 @dataclass
 class Article:
     event: int
@@ -181,6 +188,10 @@ class Article:
             lang=self.lang,
             sources=self.sources,
             candidates=self.nearby,
+            # Keep the output language next to the source text, including in batches.
+            output_language=OUTPUT_LANGUAGES[self.lang],
+            task="Translate before summarizing. Write title, body, topic and region only in the output language. "
+            + TRANSLATION_CHECK[self.lang],
         )
 
     def cache_key(self, cfg):
