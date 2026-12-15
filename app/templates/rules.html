@@ -1,11 +1,12 @@
 <div class="notice between flow"><span>Последний цикл · {{ stamp(last) }}. Совпадающие выпуски объединяются.</span><a class="accent" href="?tab=schedule">Расписание →</a></div>
+<small>В автоматическом режиме выпуски выходят по расписанию. Не прошедшие проверку материалы пропускаются. Чтобы выбирать каждую публикацию вручную, включите режим «Одобрение».</small>
 {% if simulation is defined %}
   <section class="box stack">
     <h2>Пробный цикл · {{ simulation_target }}</h2>
     <small>{{ simtime|replace('T',' ') or stamp(now) }} · {{ zone }}. До 100 событий за сутки. Правила и очередь не изменены, отправок нет.</small>
     <div class="status-grid">
       <div><small>Проверено</small><b>{{ simulation|length }}</b></div>
-      {% for key,name in [('queued','В выпуск'),('review','На проверку'),('skip','Пропущено')] %}
+      {% for key,name in [('queued','В выпуск'),('review','На одобрение'),('skip','Пропущено')] %}
         <div><small>{{ name }}</small><b>{{ simulation|selectattr('state','equalto',key)|list|length }}</b></div>
       {% endfor %}
     </div>

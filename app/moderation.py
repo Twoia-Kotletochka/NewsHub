@@ -8,13 +8,15 @@ STATES = {
     "review": "На проверке",
     "queued": "Запланировано",
     "sent": "Опубликовано",
+    "skipped": "Пропущено",
     "rejected": "Отклонено",
     "sending": "Передача",
     "obsolete": "Заменено",
 }
-REVIEW_REASON = """case when j.state='review' then
+REVIEW_REASON = """case when j.state in ('review','skipped') then
         case when j.version!=e.version then 'Материалы обновились'
              when nullif(a.reason,'') is not null then a.reason
+             when j.state='skipped' then 'Не прошла автопроверка или истёк срок'
              when json_extract(t.rule,'$.mode')='review' then 'По правилу площадки'
              else 'Без пометки' end end"""
 PAGE_SIZE = 25
@@ -30,7 +32,7 @@ def queue(c, query, tab, page):
     state = values.get("state", "")
     if state not in STATES:
         state = ""
-    reason = values.get("reason", "") if state in ("", "review") else ""
+    reason = values.get("reason", "") if state in ("", "review", "skipped") else ""
     target = int(values.get("target", 0))
     search = values.get("search", "").strip().casefold()
     where, args = ["1"], []
@@ -53,7 +55,7 @@ def queue(c, query, tab, page):
         f"select j.state,{label},count(*) {source} group by 1,2", args
     ):
         counts[status] += n
-        if name:
+        if name and (not state or status == state):
             reasons[name] += n
 
     total = counts[state] if state else sum(counts.values())
@@ -78,7 +80,11 @@ def queue(c, query, tab, page):
     scope = {k: v for k, v in values.items() if k in ("target", "search")}
     tabs = []
     for key, title in {"": "Все", **STATES}.items():
-        if key in ("sending", "obsolete") and not counts[key] and state != key:
+        if (
+            key in ("sending", "obsolete", "review", "rejected", "skipped")
+            and not counts[key]
+            and state != key
+        ):
             continue
         url = "?" + urlencode(dict(tab=tab, **scope, state=key)) + "#queue"
         tabs.append((key, title, counts[key] if key else sum(counts.values()), url))

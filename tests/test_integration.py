@@ -147,6 +147,42 @@ def test_target_versions_and_verification():
             c.execute("select state from jobs where id=?", (queued["id"],)).fetchone()[
                 0
             ]
-            == "review"
+            == "skipped"
         )
         assert not c.execute("select * from parts").fetchall()
+
+
+def test_automatic_mode_archives_holds_and_does_not_publish_backlog():
+    init()
+    with db() as c:
+        put(c, "ready", True)
+        at = now()
+        c.execute(
+            "insert into targets(name,chat,rule,active) values('Approval','fixture',?,1)",
+            (json.dumps(dict(rule(), mode="review")),),
+        )
+        c.execute(
+            "insert into events(created,updated,version,review) values(?,?,1,1)",
+            (at, at),
+        )
+        for target in (1, 2):
+            c.execute(
+                """insert into jobs(target,event,version,lang,state,due,payload)
+                         values(?,1,1,'ru','review',?,'{}')""",
+                (target, at),
+            )
+        c.execute(
+            """insert into jobs(target,event,version,lang,state,due,payload,manual)
+                     values(1,1,1,'uk','queued',?,'{}',1)""",
+            (at - 86401,),
+        )
+    for _ in range(2):
+        asyncio.run(publishing.cycle())
+    with db() as c:
+        assert [r[0] for r in c.execute("select state from jobs order by id")] == [
+            "skipped",
+            "review",
+            "skipped",
+        ]
+        assert not c.execute("select 1 from issues").fetchone()
+        assert not c.execute("select 1 from parts").fetchone()

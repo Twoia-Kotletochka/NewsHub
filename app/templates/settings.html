@@ -1,4 +1,4 @@
-{% if tab=="setup" %}<section class="box stack"><h2>Первый запуск</h2>
+{% if tab=="setup" %}<section class="box stack"><h2>{{ 'Состояние системы' if ready else 'Первый запуск' }}</h2>
     <div class="notice stack">
       <b>{{ sources|length }} источников · {{ zone }}</b>
       {% if cfg.enabled %}<p>После активации шлюз {{ cfg.model }} получит отрывки новостей. Квотами управляет шлюз.</p>
@@ -13,7 +13,7 @@
 {% elif tab=="settings" %}
   <form method="post" class="box stack">
     {{ hidden() }}
-    <div class="between flow"><h2>Редакция</h2><a href="?tab=setup" class="accent">Проверить настройку →</a></div>
+    <div class="between flow"><h2>Сайт и выпуски</h2><a href="?tab=setup" class="accent">Проверить настройку →</a></div>
     <div class="grid identity-fields">{{ choice('zone','Часовой пояс',zones,zone) }}{{ choice('language','Язык выпусков',['ru','uk'],language) }}{{ field('focus','Приоритетные регионы',focus) }}{{ field('brand','Название сайта',brand_name) }}
       {{ field('badge', 'Знак сайта · до 4 символов', badge,'text','maxlength="4"') }}
       {{ field('caption', 'Подпись сайта',caption,'text','maxlength="100"') }}{{ field('public','Публичный адрес HTTPS',public,'url') }}</div>

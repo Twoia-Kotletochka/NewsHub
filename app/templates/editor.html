@@ -1,6 +1,6 @@
 {% if tab=="event" %}
   {% if event %}<section class="box stack"><div class="between flow"><strong>#{{ id }} · {{ event.score }} / 100 · v{{ event.version }}</strong>{{ navlink('edit&event='~id,'В редактор','pencil') }}</div>
-  <h2>{{ event.title }}</h2><p>{{ event.reason }}</p>{% if event.review %}<strong>Нужна проверка</strong>{% endif %}
+  <h2>{{ event.title }}</h2><p>{{ event.reason }}</p>{% if event.review %}<small>Материал отмечен автопроверкой</small>{% endif %}
   <details>
     <summary>Уточнить событие</summary>
     <form method="post" class="stack">
@@ -50,9 +50,13 @@
   </section>{% endfor %}</div></form>
 {% else %}
 {% if tab=="home" %}
-  <nav class="box status-grid" aria-label="Состояние редакции">
+  <nav class="box status-grid" aria-label="Состояние системы">
     <a href="?tab=issues"><small>На сайте за период</small><b>Публикаций · {{ published }}</b></a>
-    <a href="?tab=channels&state=review"><small>На проверке</small><b>{{ pending_reviews }} в очереди</b></a>
+    {% if pending_reviews %}
+      <a href="?tab=channels&state=review"><small>На одобрении</small><b>{{ pending_reviews }} в очереди</b></a>
+    {% else %}
+      <a href="?tab=channels&state=queued"><small>В очереди</small><b>Запланировано · {{ planned_count }}</b></a>
+    {% endif %}
     <a href="?tab=sources&status=errors"><small>Источники</small><b>{{ 'Ошибок · '~failed_feeds if failed_feeds else 'Нет ошибок' if sources else 'Добавить' }}</b></a>
     <a href="?tab=ai"><small>Сводки ИИ</small><b>{{ ai_status if key and cfg.enabled else 'Выключены' if key else 'Нет ключа' }}</b></a>
   </nav>
@@ -64,7 +68,7 @@
       {% if tab=='feed' %}{{ navlink('saved','Сохранённые','bookmark','accent row') }}
       {% else %}{{ navlink('feed', 'Вся лента', 'arrow-right', 'accent row') }}{% endif %}
     </div>
-    <div class="tabs row"><div class="categories row">{% for title in ['Все','Украина','Мир','Технологии','Экономика'] %}<a class="{{'selected' if (q.topic or q.region or 'Все')==title}}"
+    <div class="tabs row"><div class="categories row">{% for title in ['Все','Украина','Мир','Игры','Технологии','IT','Экономика'] %}<a class="{{'selected' if (q.topic or q.region or 'Все')==title}}"
                                                                                                 href="?tab={{ tab }}&days={{ q.days or 1 }}&{{'region' if loop.index in [2,3] else 'topic'}}={{ title if not loop.first else '' }}">{{ title }}</a>{% endfor %}</div><button data-filters title="Фильтры">{{ icon("sliders-horizontal") }}</button></div>
     <form class="grid filters" {% if tab=='home' %}hidden{% endif %}>
       <input type="hidden" name="tab" value="{{ tab }}">
@@ -78,7 +82,7 @@
       <div class="line row feed-row">
         <a class="event stack" href="?tab=event&id={{ e.id }}"><small><strong>{{ e.region }} · {{ e.topic }}</strong> · {{ stamp(e.updated) }} · {{ e.score }}/100</small>
           <h3>{{ e.title }}</h3>
-          <small>{{ e.names|truncate(65) }} · {{ e.n }} изд. {{'· Проверка' if e.review}}</small></a>
+          <small>{{ e.names|truncate(65) }} · {{ e.n }} изд. {{'· Есть замечания' if e.review and approvals}}</small></a>
         <form method="post">
           <a class="edit-event" href="?tab=edit&event={{ e.id }}" title="В редактор" aria-label="В редактор">{{ icon("pencil",16) }}</a>
           {{ hidden(e.id) }}<button name="action"

@@ -134,8 +134,10 @@ def decision(r, e, at, zone, paused=False):
     urgent = e["score"] >= r["urgent"]
     instant = urgent and (r["interrupt"] or not quiet(r, at, zone))
     due = at if instant else next_slot(r, at - 60, zone, e["topic"])
-    if e["review"] or r["mode"] == "review":
+    if r["mode"] == "review":
         return "review", "Нужно одобрение", due
+    if e["review"]:
+        return "skipped", "Не прошла автопроверка", at
     return "queued", "Срочно" if instant else "По расписанию", due
 
 
@@ -230,6 +232,13 @@ def select(c, t, r, at, simulate=False):
         state, reason, due = decision(r, e, at, zone, paused)
         if old:
             state, reason, due = "skip", "Уже учтено", 0
+        if state == "skipped":
+            check = c.execute(
+                "select reason from ai_checks where event=? and version=? and lang=?",
+                (e["id"], e["version"], r["lang"]),
+            ).fetchone()
+            if check and check["reason"]:
+                reason = check["reason"]
         if simulate and not t["active"]:
             reason += " · цель выключена"
         if state != "skip":
@@ -252,8 +261,8 @@ def select(c, t, r, at, simulate=False):
                     title=e["title"],
                     score=e["score"],
                     reason=reason,
-                    due=due,
-                    state=state,
+                    due=0 if state == "skipped" else due,
+                    state="skip" if state == "skipped" else state,
                 )
             )
             if len(result) >= 100:
@@ -284,6 +293,19 @@ def release(c, t, r, at):
         )
     if not t["active"] or get(c, "paused") or r["mode"] == "pause":
         return
+    # Old automatic holds belong in history. Never publish a backlog on upgrade.
+    if r["mode"] == "auto":
+        archived = c.execute(
+            "update jobs set state='skipped' where target=? and state='review' and manual=0",
+            (t["id"],),
+        ).rowcount
+        if archived:
+            log(
+                c,
+                "Автоматизация",
+                f"{t['name']} · пропущено ранее отложенных материалов · {archived}",
+            )
+    blocked = "review" if r["mode"] == "review" else "skipped"
     jobs = []
     for j in c.execute(
         """select * from jobs where target=? and state='queued' and due<=?
@@ -292,7 +314,7 @@ def release(c, t, r, at):
     ):
         p = json.loads(j["payload"])
         if at - j["due"] > 86400:
-            c.execute("update jobs set state='review' where id=?", (j["id"],))
+            c.execute("update jobs set state=? where id=?", (blocked, j["id"]))
             continue
         if not j["manual"]:
             current = c.execute(
@@ -302,7 +324,7 @@ def release(c, t, r, at):
                 c.execute("update jobs set state='obsolete' where id=?", (j["id"],))
                 continue
             if current["review"] or r["mode"] == "review":
-                c.execute("update jobs set state='review' where id=?", (j["id"],))
+                c.execute("update jobs set state=? where id=?", (blocked, j["id"]))
                 continue
         if not j["manual"] and r["mode"] != "auto":
             continue

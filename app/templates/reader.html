@@ -18,7 +18,7 @@
       <nav class="row">
         <a href="/"
            class="{{'current' if not q and not archive and not article}}">Главная</a>
-      {% for name in ['Украина','Мир','Технологии','Экономика'] %}{% set key = 'region' if loop.index<=2 else 'topic' %}<a class="{{ 'current' if q.get(key)==name}}"
+      {% for name in ['Украина','Мир','Игры','Технологии','IT','Экономика'] %}{% set key = 'region' if loop.index<=2 else 'topic' %}<a class="{{ 'current' if q.get(key)==name}}"
                                                                                                                          href="/?{{ key }}={{ name }}">{{ name }}</a>{% endfor %}</nav>
       <div class="row tools">
         <button data-search title="Поиск">{{ icon("search") }}</button>{{ theme() }}<a class="btn" href="/archive" title="Архив">{{ icon('archive', 16) }}<span>Архив</span></a>

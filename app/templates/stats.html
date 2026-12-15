@@ -6,10 +6,10 @@
     {% else %}{{ empty("Публикаций за период нет") }}{% endfor %}
   </section>
   <section class="box">
-    <h2>Сейчас на проверке · {{ pending_reviews }}</h2>
+    <h2>{{ 'На одобрении · '~pending_reviews if pending_reviews else 'Пропущено за всё время · '~skipped }}</h2>
     {% for row in checks %}
-      <a class="between line" href="?tab=channels&state=review&reason={{ row.reason|urlencode }}"><span>{{ row.reason }}</span><b>{{ row.n }}</b></a>
-    {% else %}{{ empty("Нет материалов для проверки") }}{% endfor %}
+      <a class="between line" href="?tab=channels&state={{ check_state }}&reason={{ row.reason|urlencode }}"><span>{{ row.reason }}</span><b>{{ row.n }}</b></a>
+    {% else %}{{ empty("Нет пропущенных материалов") }}{% endfor %}
     <a class="between line" href="?tab=sources&status=errors">Источники с ошибками <b>{{ failed_feeds }}</b></a>
     <a class="between line" href="?tab=ai">Успешные запросы ИИ за период <b>{{ requests.ok }} / {{ requests.total }}</b></a>
   </section>

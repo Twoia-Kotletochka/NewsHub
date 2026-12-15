@@ -108,13 +108,14 @@ def source(row):
         or row.get("text")
         or urlsplit(link).hostname
     )
+    topic = (row.get("topic") or "Общие")[:60].strip()
     return dict(
         name=name[:120],
         url=link,
         family=(row.get("family") or row.get("source_family_hint") or name)[:120],
         country=(row.get("country") or row.get("editorial_country") or "")[:40],
         region=(row.get("region") or row.get("coverage") or "Мир")[:80],
-        topic=(row.get("topic") or "Общие")[:60].capitalize(),
+        topic="IT" if topic.casefold() in ("it", "ит") else topic.capitalize(),
         lang=(row.get("lang") or row.get("language") or "und")[:12],
         priority=max(-20, min(20, int(row.get("priority") or 0))),
         minutes=max(5, min(1440, int(row.get("minutes") or 15))),

@@ -221,3 +221,43 @@ def test_translated_overlap_only_flags_for_editor():
             )
         )
         assert not ai.similar_summary(c, b, unrelated)
+
+
+@pytest.mark.parametrize("fixed", [True, False])
+def test_automatic_repair_finishes_without_approval(fixed, monkeypatch):
+    from app import publishing
+
+    init()
+    with db() as c:
+        put(c, "ai", dict(ai.DEFAULT, enabled=True, model="fixture"))
+        put(c, "ai_key", seal("test"))
+        put(c, "ready", True)
+        eid = add_story(c, "Парк")
+        c.execute("update events set topic='IT'")
+        c.execute("""update targets set rule=json_set(rule,'$.urgent',1)""")
+    calls = []
+
+    async def gateway(*args):
+        calls.append(args[-1])
+        data = reply(eid)
+        if len(calls) == 1 or not fixed:
+            data["body"] += " На открытие пришло 123 человека."
+        return {"choices": [{"message": {"content": json.dumps(data)}}]}
+
+    monkeypatch.setattr(ai, "request", gateway)
+    asyncio.run(ai.prepare())
+    with db() as c:
+        assert not c.execute("select * from variants").fetchone()
+        assert not c.execute("select * from cache").fetchone()
+        assert c.execute("update ai_retry set due=0").rowcount == 1
+    asyncio.run(ai.prepare())
+    asyncio.run(publishing.cycle())
+    asyncio.run(ai.prepare())
+    assert len(calls) == 2 and "заново" in calls[1]["messages"][0]["content"]
+    with db() as c:
+        assert not c.execute("select * from ai_retry").fetchone()
+        assert c.execute("select topic from events").fetchone()[0] == "IT"
+        assert [j[0] for j in c.execute("select state from jobs")] == [
+            "sent" if fixed else "skipped"
+        ]
+        assert c.execute("select count(*) from posts").fetchone()[0] == int(fixed)

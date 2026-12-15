@@ -15,7 +15,7 @@ from .db import backup, db, get, log, now, put, seal
 
 router = APIRouter(prefix="/admin")
 NAV = {
-    "Редакция": [
+    "Новости": [
         ("home", "layout-dashboard", "Обзор"),
         ("feed", "newspaper", "Лента новостей"),
         ("saved", "bookmark", "Сохранённые"),
@@ -171,6 +171,10 @@ def context(c, q, tab, id, page):
     start = int((today - timedelta(days=days - 1)).timestamp())
     data = dict(
         nav=NAV,
+        approvals=any(t["rule"]["mode"] == "review" for t in targets),
+        planned_count=c.execute(
+            "select count(*) from jobs where state='queued'"
+        ).fetchone()[0],
         pending_reviews=c.execute(
             "select count(*) from jobs where state='review'"
         ).fetchone()[0],
@@ -445,7 +449,7 @@ def editorial(c, f, id, zone, save_only=False):
                 p.update(issue_title=title, intro=body)
                 if not p["body"]:
                     raise ValueError()
-            state = "review" if e["review"] or r["mode"] == "review" else "queued"
+            state = "review" if r["mode"] == "review" else "queued"
             count += pub.enqueue(c, target, e, dict(r, lang=lang), state, due, p, True)
     if not count:
         return redirect(
@@ -612,6 +616,12 @@ def change(c, action, f, id, tab, request):
         if not changes:
             return redirect(tab, ok="Правила не изменились")
         c.execute("update targets set rule=? where id=?", (json.dumps(r), id))
+        if old["mode"] == "review" and r["mode"] != "review":
+            # Disabling approval is not consent to release previously held posts.
+            c.execute(
+                "update jobs set state='skipped' where target=? and state='review'",
+                (id,),
+            )
         if changes.keys() == {"signature"}:
             return redirect(tab, ok="Подпись сохранена")
         c.execute(

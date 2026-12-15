@@ -20,7 +20,11 @@
       <div class="row flow">
         <a class="btn" href="?tab=automation#target-{{ t.id }}">Правила</a>
         <a class="accent" href="?tab=channels&target={{ t.id }}&state=queued">В очереди · {{ t.pending.get('queued',0) }}</a>
-        <a class="accent" href="?tab=channels&target={{ t.id }}&state=review">На проверке · {{ t.pending.get('review',0) }}</a>
+        {% if t.rule.mode=='review' %}
+          <a class="accent" href="?tab=channels&target={{ t.id }}&state=review">На одобрении · {{ t.pending.get('review',0) }}</a>
+        {% elif t.rule.mode=='auto' %}
+          <a class="accent" href="?tab=channels&target={{ t.id }}&state=skipped">Пропущено · {{ t.pending.get('skipped',0) }}</a>
+        {% endif %}
       </div>
     </section>
   {% endfor %}

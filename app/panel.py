@@ -67,7 +67,7 @@ def schedule(c, targets, at, zone):
         t["pending"] = dict(
             c.execute(
                 """select state,count(*) from jobs
-            where target=? and state in ('queued','review') group by state""",
+            where target=? and state in ('queued','review','skipped') group by state""",
                 (t["id"],),
             )
         )
@@ -112,11 +112,19 @@ def analytics(c, q, start, page):
             (start,),
         )
     )
+    check_state = (
+        "review"
+        if c.execute("select 1 from jobs where state='review' limit 1").fetchone()
+        else "skipped"
+    )
     checks = list(
-        c.execute(f"""select {REVIEW_REASON} reason,count(*) n
+        c.execute(
+            f"""select {REVIEW_REASON} reason,count(*) n
         from jobs j join targets t on t.id=j.target join events e on e.id=j.event
         left join ai_checks a on a.event=j.event and a.version=j.version and a.lang=j.lang
-        where j.state='review' group by 1 order by n desc limit 6""")
+        where j.state=? group by 1 order by n desc limit 6""",
+            (check_state,),
+        )
     )
     return dict(
         logs=logs[:100],
@@ -124,6 +132,10 @@ def analytics(c, q, start, page):
         kinds=kinds,
         top_topics=topics,
         checks=checks,
+        check_state=check_state,
+        skipped=c.execute("select count(*) from jobs where state='skipped'").fetchone()[
+            0
+        ],
         published=c.execute(
             "select count(*) from posts where at>=?", (start,)
         ).fetchone()[0],

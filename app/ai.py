@@ -172,6 +172,7 @@ class Article:
     sources: list[dict]
     nearby: dict[int, str]
     independent: bool
+    retrying: bool = False
 
     def payload(self):
         return dict(
@@ -220,7 +221,9 @@ def collect_article(c, event_id, lang):
         (event_id, event["version"], lang),
     ).fetchone()
     safe_pair = not (retry or event["review"] or nearby) and len(sources) == 1
-    return Article(event_id, event["version"], lang, sources, nearby, safe_pair)
+    return Article(
+        event_id, event["version"], lang, sources, nearby, safe_pair, bool(retry)
+    )
 
 
 def instructions(cfg, lang):
@@ -262,6 +265,11 @@ def completion(cfg, items):
     multiple = len(items) > 1
     shape = Batch if multiple else Summary
     system = instructions(cfg, items[0].lang)
+    if items[0].retrying:
+        system += (
+            "Подготовь сводку заново. Проверь язык, имена и все числа по источнику. "
+            "Сохрани оговорки и убери повторы. Не больше 500 символов. "
+        )
     if multiple:
         system += "События независимы. Верни по одному результату с исходным event для каждого. Не смешивай факты и источники. "
     system += "Только JSON по схеме " + json.dumps(
@@ -371,7 +379,7 @@ def similar_summary(c, item, result):
 def store_summary(c, item, result):
     key = (item.event, item.version, item.lang)
     current = c.execute(
-        "select review from events where id=? and version=?", key[:2]
+        "select review,topic from events where id=? and version=?", key[:2]
     ).fetchone()
     if not current:
         return
@@ -394,16 +402,25 @@ def store_summary(c, item, result):
         "insert or replace into ai_checks values(?,?,?,?,?)",
         (*key, reason, related),
     )
+    # Keep specialist sections stable for filters and per-topic schedules.
+    topic = (
+        current["topic"]
+        if current["topic"] in ("IT", "Игры", "Технологии")
+        else result.topic
+    )
     c.execute(
         "update events set topic=?,region=?,review=max(coalesce(review,0),?) where id=? and version=?",
-        (result.topic, result.region, bool(reason), *key[:2]),
+        (topic, result.region, bool(reason), *key[:2]),
     )
     if reason:
         c.execute(
-            "update jobs set state='review' where event=? and version=? and state='queued'",
+            """update jobs set state=case when target in (
+                select id from targets where json_extract(rule,'$.mode')='review'
+                ) then 'review' else 'skipped' end
+                where event=? and version=? and state='queued' and manual=0""",
             key[:2],
         )
-        log(c, "Модерация", f"#{item.event} · {reason}")
+        log(c, "Автопроверка", f"#{item.event} · {reason}")
     if related:
         log(c, "Сходство", f"#{item.event} и #{related}")
 
@@ -457,7 +474,7 @@ def record_error(c, items, exc):
     return status
 
 
-async def generate(cfg, items):
+async def generate(cfg, items, manual=False):
     with db() as c:
         if get(c, "cooldown", 0) > now() or get(c, "paused"):
             return
@@ -506,6 +523,20 @@ async def generate(cfg, items):
             (tokens, model, uid),
         )
         for item, result in zip(items, results, strict=True):
+            # A repair is a separate request. Do not cache the failed first draft.
+            if not manual and not item.retrying and not result.related:
+                reason = review_reason(result, item.sources, item.lang)
+                if reason:
+                    c.execute(
+                        """insert or ignore into ai_retry values(?,?,?,1,?)""",
+                        (item.event, item.version, item.lang, now() + 30),
+                    )
+                    log(
+                        c,
+                        "Автопроверка",
+                        f"#{item.event} · повторная подготовка · {reason}",
+                    )
+                    continue
             c.execute(
                 "insert or ignore into cache values(?,?)",
                 (item.cache_key(cfg), result.model_dump_json()),
@@ -531,15 +562,15 @@ async def process(ids, lang, manual=False):
                 cached = c.execute(
                     "select result from cache where hash=?", (item.cache_key(cfg),)
                 ).fetchone()
-                if cached:
+                if cached and not item.retrying:
                     store_summary(c, item, Summary.model_validate_json(cached[0]))
                 else:
                     pending.append(item)
         if len(pending) == 2 and all(item.independent for item in pending):
-            await generate(cfg, pending)
+            await generate(cfg, pending, manual)
         else:
             for item in pending:
-                await generate(cfg, [item])
+                await generate(cfg, [item], manual)
 
 
 async def prepare():

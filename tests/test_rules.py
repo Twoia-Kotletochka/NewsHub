@@ -21,7 +21,8 @@ def test_selection():
     r["interrupt"] = True
     assert decision(r, e, at, z)[2] == at
     e["review"] = True
-    assert decision(r, e, at, z)[0] == "review"
+    assert decision(r, e, at, z)[0] == "skipped"
+    assert decision(dict(r, mode="review"), e, at, z)[0] == "review"
     assert decision(r, e, at, z, True)[0] == "skip"
 
 

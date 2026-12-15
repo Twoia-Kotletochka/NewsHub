@@ -46,8 +46,8 @@
                 title="Поиск">{{ icon("search") }}</button><a href="/"
                                                               title="На сайт"><span>На сайт ↗</span>
         <div class="mobile">{{ icon("globe") }}</div>
-        </a>{{ theme() }}<a class="alerts" href="?tab=channels&state=review"
-                            aria-label="На проверке · {{ pending_reviews }}" title="На проверке · {{ pending_reviews }}">{{ icon("bell") }}{% if pending_reviews %}<b>{{ pending_reviews }}</b>{% endif %}</a><a class="avatar"
+        </a>{{ theme() }}{% if pending_reviews %}<a class="alerts" href="?tab=channels&state=review"
+                            aria-label="На проверке · {{ pending_reviews }}" title="На проверке · {{ pending_reviews }}">{{ icon("bell") }}<b>{{ pending_reviews }}</b></a>{% endif %}<a class="avatar"
                                                                         href="?tab=settings">NH</a>
       </div>
     </header>
@@ -63,7 +63,8 @@
         <div class="row flow">
           {% if tab in ["home","stats"] %}<form><input type="hidden" name="tab" value="{{ tab }}"><select data-period name="days" aria-label="Период">{% for n,name in [('1','Сегодня'),('7','7 дней'),('30','30 дней')] %}<option value="{{ n }}" {{'selected' if q.days==n}}>{{ name }}</option>{% endfor %}</select></form>{{ navlink('automation', 'Автоматизация', 'zap', 'btn primary') }}
 {% elif tab in ["automation","settings","channels","schedule"] %}<form method="post">{{ hidden() }}{{ submit('pause','Возобновить' if paused else 'Общая пауза','primary') }}</form>
-{% elif tab in ["feed","issues","saved"] %}{{ navlink('edit', 'Новый выпуск', 'plus', 'btn primary') }}{% endif %}</div></div>
+{% elif tab in ["feed","saved"] %}{{ navlink('sources', 'Источники', 'rss') }}
+{% elif tab=="issues" %}{{ navlink('edit', 'Новый выпуск', 'plus', 'btn primary') }}{% endif %}</div></div>
 {% if tab in ["home","stats"] %}
   <div class="metrics">{% for label,ic,n,points in metrics %}<section class="box"><div class="row">{{ icon(ic) }}{{ label }}</div><b>{{ n }}</b><svg class="spark" viewBox="0 0 100 40"><polyline points="{{ points }}" fill="none" stroke="#FF9900" stroke-width="2" /></svg></section>{% endfor %}</div>
 {% endif %}

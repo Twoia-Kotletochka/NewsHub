@@ -1,6 +1,6 @@
 <section id="queue" class="box stack">
   <div class="between flow">
-    <h2>Очередь и выпуски</h2>
+    <h2>История и очередь</h2>
     <small>Найдено · {{ job_total }}</small>
   </div>
   <nav class="queue-tabs" aria-label="Статус публикации">
@@ -14,8 +14,8 @@
     <label>Поиск по тексту
       <input type="search" name="search" maxlength="160" placeholder="Заголовок или сводка" value="{{ q.search }}">
     </label>
-    {% if job_state in ('', 'review') %}
-      <label>Причина проверки
+    {% if job_state in ('', 'review','skipped') and (reasons or job_reason) %}
+      <label>Причина
         <select name="reason">
           <option value="">Все причины</option>
           {% if job_reason and job_reason not in dict(reasons) %}<option selected value="{{ job_reason }}">{{ job_reason }} · 0</option>{% endif %}
@@ -58,6 +58,7 @@
             {% for ref in j.story.links %}<a target="_blank" rel="noreferrer" href="{{ ref.url }}">{{ ref.name }} ↗</a>{% endfor %}
           </div>
         </details>
+        {% if j.state=='skipped' %}<small>Пропущено автоматически · {{ j.reason }}</small>{% endif %}
         {% if review %}
           <div class="between flow queue-actions">
             <div class="row job-reason">{{ icon("shield",15) }} {{ j.reason }}</div>

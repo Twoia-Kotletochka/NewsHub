@@ -182,9 +182,14 @@ def significant(before, after):
 
 
 def revise(c, id):
-    c.execute("update events set version=version+1,updated=? where id=?", (now(), id))
     c.execute(
-        "update jobs set state='review' where event=? and state='queued' and manual=1",
+        "update events set version=version+1,updated=?,review=0 where id=?", (now(), id)
+    )
+    c.execute(
+        """update jobs set state=case when target in (
+            select id from targets where json_extract(rule,'$.mode')='review'
+        ) then 'review' else 'obsolete' end
+        where event=? and state='queued' and manual=1""",
         (id,),
     )
     c.execute(
