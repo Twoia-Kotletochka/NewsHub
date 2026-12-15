@@ -202,9 +202,17 @@ def select(c, t, r, at, simulate=False):
     zone = ZoneInfo(get(c, "zone", "Europe/Kyiv"))
     paused = get(c, "paused", False)
     result = []
+    if not simulate and not t["active"]:
+        return result
+    # A channel only receives events and source reports since its activation.
+    # Before activation a preview can still use the full 24-hour sample.
+    activated = t["active"] if t["chat"] else 0
     sql = """select * from events e where updated>? and exists(select 1 from stories where event=e.id
  and coalesce(published,received)>=?)"""
-    args = [at - 86400, at - 86400]
+    args = [at - 86400, max(at - 86400, activated)]
+    if activated:
+        sql += " and e.created>=?"
+        args.append(activated)
     needs_summary = t["chat"] or not get(c, "originals")
     if not simulate:
         sql += """ and not exists(select 1 from jobs where target=? and event=e.id and version=e.version and lang=?)"""
@@ -214,17 +222,10 @@ def select(c, t, r, at, simulate=False):
             sql += """ and ((e.review=1 and ?='auto') or exists(
                 select 1 from variants where event=e.id and version=e.version and lang=?))"""
             args.extend((r["mode"], r["lang"]))
-        if t["chat"]:
-            sql += " and exists(select 1 from stories where event=e.id and coalesce(published,received)>=?)"
-            args.append(t["active"])
     sql += " order by score desc,updated desc"
     for row in c.execute(sql, args):
         e = dict(row)
         if e["updated"] > at:
-            continue
-        if not simulate and (
-            not t["active"] or (t["chat"] and e["created"] < t["active"])
-        ):
             continue
 
         old = (

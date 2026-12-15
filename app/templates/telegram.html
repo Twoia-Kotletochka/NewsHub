@@ -53,6 +53,9 @@
       {% if t.queue.review %}<a class="accent" href="?tab=channels&state=review&target={{ t.id }}">На одобрении · {{ t.queue.review }} →</a>{% endif %}
       {% if t.delivery.pending %}<small>Частей в обработке · {{ t.delivery.pending }}</small>{% endif %}
       {% if t.quiet_now %}<small>Сейчас тихие часы до {{ t.rule.quiet.split('-')[1] }} · {{ zone }}. {{ 'Срочные материалы могут выйти раньше.' if t.rule.interrupt else 'Все отправки ждут окончания тишины.' }}</small>{% endif %}
+      {% if t.active and t.next and ready and not paused %}
+        <small>Отбор с {{ stamp(t.active) }}. Ближайший выпуск по расписанию · {{ stamp(t.next) }}, если есть подходящие новости.</small>
+      {% endif %}
       {% if not t.active %}<small>Отбор для получателя выключен. После включения будут учитываться только новые события.</small>
       {% elif not ready %}<small>Завершите начальную настройку для запуска расписания.</small>
       {% elif t.rule.mode=='manual' %}<small>В ручном режиме выходят только назначенные выпуски.</small>

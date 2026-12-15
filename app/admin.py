@@ -616,6 +616,7 @@ def change(c, action, f, id, tab, request):
                 changes=changes,
                 simtime=f.get("time") or "",
                 simulation_target=t["name"],
+                simulation_start=t["active"] if t["chat"] else None,
             )
         if not changes:
             return redirect(tab, ok="Правила не изменились")
