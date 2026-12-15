@@ -266,7 +266,6 @@ def completion(cfg, items):
     payload = [item.payload() for item in items] if multiple else items[0].payload()
     data = dict(
         model=cfg["model"],
-        max_tokens=900 * len(items),
         messages=[
             dict(role="system", content=system),
             dict(role="user", content=json.dumps(payload, ensure_ascii=False)),

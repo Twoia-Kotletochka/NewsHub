@@ -79,6 +79,7 @@ def test_upgrade_preserves_gateway_errors(status, monkeypatch):
         eid = add_story(c, "first")
 
     async def fake(*args):
+        assert "max_tokens" not in args[-1]
         return dict(
             model="chosen",
             usage=dict(total_tokens=57),
@@ -110,6 +111,7 @@ def test_paired_requests_are_isolated(mixed, monkeypatch):
     assert set(shortlist(40)["ru"]) == {a, b}
 
     async def fake(*args):
+        assert "max_tokens" not in args[-1]
         data = json.loads(args[-1]["messages"][1]["content"])
         assert len(data) == 2
         rows = [dict(reply(b), event=b), dict(reply(b if mixed else a), event=a)]
