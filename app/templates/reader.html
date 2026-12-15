@@ -4,9 +4,9 @@
   <meta name="description"
         content="{{ article.body if article else (caption or brand_name) }}">
   <link rel="alternate" type="application/rss+xml" href="/rss.xml">
-  {% if public %}<link rel="canonical" href="{{ public }}{{ request.url.path }}">{% endif %}
+  {% if public %}<link rel="canonical" href="{{ public }}{{ request.url.path }}{% if edition %}?issue={{ edition.id }}{% endif %}">{% endif %}
 {% endblock %}
-{% macro link(p) %}/news/{{ p.id }}?lang={{ p.lang|urlencode }}{% endmacro %}
+{% macro link(p) %}/news/{{ p.id }}?lang={{ p.lang|urlencode }}{% if edition %}&amp;issue={{ edition.id }}{% endif %}{% endmacro %}
 {% macro deck(p) %}<small><strong>{{ p.topic }}</strong> · {{ stamp(p.published) }} · {{ p.region }}</small>{% endmacro %}
 {% block body %}
   <header class="mast">
@@ -29,10 +29,11 @@
     <form id="search"
           action="/"
           class="reader-search"
-          {% if not q or article %}hidden{% endif %}>
+          {% if not q or article or edition %}hidden{% endif %}>
       <input name="q" type="search" aria-label="Поиск новостей" placeholder="Поиск новостей" value="{{ q.q }}">
     {% for k,label in [('topic','Рубрика'),('region','Регион'),('lang','Язык')] %}<select name="{{ k }}" aria-label="{{ label }}"><option value="">{{ label }}</option>{% for v in opts[k] %}<option {{ 'selected' if q.get(k)==v}}>{{ v }}</option>{% endfor %}</select>{% endfor %}<button class="primary">Найти</button></form>
     {% if article %}
+      {% if edition %}<a class="accent" href="/?issue={{ edition.id }}">← Выпуск №{{ edition.id }}</a>{% endif %}
       <article class="stack">{{ deck(article) }}
         <h1>{{ article.title }}</h1>
         {% if article.updated %}<strong>{{ "Оновлено" if article.lang == "uk" else "Обновлено" }} · {{ stamp(article.published) }}</strong>{% endif %}
@@ -43,11 +44,21 @@
                                        href="{{ s.url }}">{{ s.name }} ↗</a>{% endfor %}
       {% for old in article.history %}<details><summary>Ранее · {{ stamp(old.published) }}</summary><h3>{{ old.title }}</h3><p>{{ old.body }}</p>{% for ref in old.links %}<a class="accent" href="{{ref.url}}" rel="noreferrer">{{ref.name}} ↗</a> {% endfor %}</details>{% endfor %}</article>
     {% else %}
-      <div class="between">
-        <h1>{{'Архив выпусков' if archive else 'Новости' if q else 'Главное за день'}}</h1>
-        <small>{{ stamp(now,'%d.%m.%Y') }}</small>
-      </div>
-      {% if q.issue and items and items[0].issue_title %}<h2>{{ items[0].issue_title }}</h2><p>{{ items[0].intro }}</p>{% endif %}{% if not items %}<div class="box empty">{{'Ничего не найдено' if q else 'Публикаций пока нет'}}</div>
+      {% if edition %}
+        <div class="between flow">
+          <div>
+            <h1>Выпуск №{{ edition.id }}</h1>
+            <small>{{ stamp(edition.at,'%d.%m.%Y · %H:%M') }} · Материалов {{ edition.n }}</small>
+          </div>
+          <a class="accent" href="/archive">Все выпуски →</a>
+        </div>
+      {% else %}
+        <div class="between">
+          <h1>{{'Архив выпусков' if archive else 'Новости' if q else 'Главное за день'}}</h1>
+          <small>{{ stamp(now,'%d.%m.%Y') }}</small>
+        </div>
+      {% endif %}
+      {% if edition and items and items[0].issue_title %}<h2>{{ items[0].issue_title }}</h2><p>{{ items[0].intro }}</p>{% endif %}{% if not items %}<div class="box empty">{{'Ничего не найдено' if q else 'Публикаций пока нет'}}</div>
     {% elif archive %}{% for issue in items %}<a class="box between archive-link" href="/?issue={{ issue.issue }}">{{ issue.title }}<small>{{ stamp(issue.at) }} · {{ issue.n }}</small></a>{% endfor %}
     {% else %}
       {% if not q %}

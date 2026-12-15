@@ -98,7 +98,19 @@
       {% else %}{{ empty("Добавьте первый источник, чтобы наполнить ленту.") }}{{ navlink('sources','К источникам','rss') }}{% endif %}
     {% endfor %}
   {% if tab!="home" %}{{ pagination(items|length>30) }}{% endif %}</section>
-{% if tab=="home" %}<div class="stack"><div class="box stack plane"><h2>Ближайший выпуск</h2><b>{{ stamp(targets[0].next,'%H:%M') if ready and targets[0].available and not paused else '—' }}</b><small>Сайт · {{ modes[targets[0].rule.mode] }} · {{ zone }}</small>{{ navlink('schedule', 'Расписание', 'calendar-days') }}</div>
+{% if tab=="home" %}<div class="stack">
+  <div class="box stack plane">
+    <h2>Ближайший выпуск</h2>
+    <b>{{ stamp(targets[0].next,'%H:%M') if ready and targets[0].available and not paused else '—' }}</b>
+    <small>Сайт · {{ modes[targets[0].rule.mode] }} · {{ zone }}</small>
+    {{ navlink('schedule', 'Расписание', 'calendar-days') }}
+    {% if last_issue %}
+      <a href="/?issue={{ last_issue.issue }}" class="between">
+        <span>Последний выпуск №{{ last_issue.issue }}<small>{{ stamp(last_issue.at) }} · Материалов {{ last_issue.n }}</small></span>
+        {{ icon('arrow-up-right',17) }}
+      </a>
+    {% endif %}
+  </div>
   <section class="box stack"><h2>География новостей</h2><svg class="map"
                                                              viewBox="0 0 720 292"
                                                              role="img"

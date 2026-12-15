@@ -221,6 +221,10 @@ def context(c, q, tab, id, page):
         bool(r["failures"]) and r["state"] == "on" for r in data["sources"]
     )
     if tab == "home":
+        data["last_issue"] = (
+            c.execute("""select issue, max(at) at, count(*) n from posts
+            where issue=(select max(issue) from posts) group by issue""").fetchone()
+        )
         data["published"] = c.execute(
             "select count(*) from posts where at>=?", (start,)
         ).fetchone()[0]

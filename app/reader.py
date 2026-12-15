@@ -32,8 +32,11 @@ def find(c, params, archive=False):
     c.create_function("fold", 1, str.casefold)
     cond = ["at between ? and ?", "score>=?"]
     args = [start, end, minimum]
-    if not archive:
-        cond.append("p.id<?")
+    if not archive and params.get("cursor"):
+        # The public cursor stays a post ID. Resolve its position in the issue.
+        cond.append("""(p.issue,p.score,p.id) < (
+            select issue,score,id from posts where id=?
+        )""")
         args.append(cursor)
     for k in ["lang", "region", "topic", "issue"]:
         if params.get(k):
@@ -56,21 +59,23 @@ def find(c, params, archive=False):
             + ") p group by issue having max(id)<?"
         )
         args.append(cursor)
-    rows = list(c.execute(sql + " order by id desc limit ?", (*args, limit + 1)))
+    order = "id desc" if archive else "p.issue desc,p.score desc,p.id desc"
+    rows = list(c.execute(sql + f" order by {order} limit ?", (*args, limit + 1)))
     return dict(
         items=[dict(r) if archive else post(r) for r in rows[:limit]],
         cursor=rows[limit - 1]["id"] if len(rows) > limit else None,
     )
 
 
-def detail(c, id, lang):
+def detail(c, id, lang, issue=None):
     rows = list(
         c.execute(
-            "select * from posts where event=? and (?='' or lang=?) order by id desc",
-            (id, lang, lang),
+            """select * from posts where event=? and (?='' or lang=?)
+            and (? is null or issue<=?) order by id desc""",
+            (id, lang, lang, issue, issue),
         )
     )
-    if not rows:
+    if not rows or (issue is not None and rows[0]["issue"] != issue):
         raise HTTPException(404)
     return dict(
         post(rows[0]),
@@ -85,9 +90,9 @@ def news(request: Request):
 
 
 @router.get("/api/v1/news/{id}")
-def one(id: int, lang: str = ""):
+def one(id: int, lang: str = "", issue: int | None = None):
     with db() as c:
-        return detail(c, id, lang)
+        return detail(c, id, lang, issue)
 
 
 @router.get("/api/v1/digests")
@@ -125,13 +130,22 @@ def rss():
 @router.get("/")
 @router.get("/archive")
 @router.get("/news/{id}")
-def reader(request: Request, id: int | None = None):
+def reader(request: Request, id: int | None = None, issue: int | None = None):
     from .main import render
 
     q = request.query_params
     archive = request.url.path == "/archive"
     with db() as c:
-        item = detail(c, id, q.get("lang", "")) if id is not None else None
+        item = detail(c, id, q.get("lang", ""), issue) if id is not None else None
+        edition = None
+        if issue is not None and not archive:
+            edition = c.execute(
+                """select i.id,i.at,count(*) n from issues i
+                join posts p on p.issue=i.id where i.id=? group by i.id""",
+                (issue,),
+            ).fetchone()
+            if not edition:
+                raise HTTPException(404)
         brand = get(c, "brand", "NewsHub")
         opts = {
             k: [
@@ -146,11 +160,16 @@ def reader(request: Request, id: int | None = None):
             brand_name=brand,
             badge=get(c, "badge", ""),
             caption=get(c, "caption", ""),
-            title=item["title"] if item else brand,
+            title=item["title"]
+            if item
+            else f"{brand} · Выпуск №{issue}"
+            if edition
+            else brand,
+            edition=edition,
             public=get(c, "public", ""),
             article=item,
             q=q,
             opts=opts,
             archive=archive,
-            **find(c, q, archive),
+            **(find(c, q, archive) if not item else {}),
         )
