@@ -12,6 +12,7 @@ from urllib.parse import unquote_plus, urljoin, urlsplit, urlunsplit
 from xml.etree import ElementTree as ET
 
 import aiohttp
+import brotli
 import feedparser
 from defusedxml import ElementTree as safe
 
@@ -22,7 +23,7 @@ LIMIT = 4 * 1024 * 1024
 
 
 def clean(x):
-    return " ".join(unescape(re.sub(r"<[^>]{0,1024}>", " ", x or "")).split())
+    return " ".join(re.sub(r"<[^>]{0,1024}>", " ", unescape(x or "")).split())
 
 
 def public_ip(ip):
@@ -199,6 +200,37 @@ def export(c, fmt):
     return out.getvalue().encode("utf-8-sig")
 
 
+async def read_feed(stream, encoding):
+    if encoding == "br":
+        decoder = brotli.Decompressor()
+    elif encoding in ("gzip", "deflate"):
+        decoder = zlib.decompressobj(47)
+    elif encoding == "identity":
+        decoder = None
+    else:
+        raise ValueError("Неизвестное сжатие RSS")
+
+    data = bytearray()
+    size = 0
+    async for chunk in stream.iter_chunked(65536):
+        size += len(chunk)
+        if size > LIMIT:
+            raise ValueError("Превышен размер RSS")
+        if encoding == "br":
+            data.extend(decoder.process(chunk, LIMIT + 1 - len(data)))
+            if not decoder.can_accept_more_data():
+                raise ValueError("Превышен размер RSS")
+        elif decoder:
+            data.extend(decoder.decompress(chunk, LIMIT + 1 - len(data)))
+        else:
+            data.extend(chunk)
+        if len(data) > LIMIT:
+            raise ValueError("Превышен размер RSS")
+    if decoder and not (decoder.is_finished() if encoding == "br" else decoder.eof):
+        raise ValueError("Неполная лента RSS")
+    return bytes(data)
+
+
 async def fetch(client, feed):
     link = feed["url"]
     headers = {
@@ -214,23 +246,13 @@ async def fetch(client, feed):
                 link = urljoin(link, r.headers["Location"])
                 continue
             r.raise_for_status()
-            enc = r.headers.get("Content-Encoding", "identity")
-            if enc not in ("gzip", "deflate", "identity"):
-                raise ValueError()
-            decoder = zlib.decompressobj(47) if enc != "identity" else None
-            data = bytearray()
-            size = 0
-            async for chunk in r.content.iter_chunked(65536):
-                size += len(chunk)
-                data.extend(
-                    decoder.decompress(chunk, LIMIT + 1 - len(data))
-                    if decoder
-                    else chunk
-                )
-                if max(len(data), size) > LIMIT:
-                    raise ValueError()
-            return bytes(data), r.headers
+            encoding = r.headers.get("Content-Encoding", "identity").lower().strip()
+            return await read_feed(r.content, encoding), r.headers
     raise ValueError()
+
+
+def feed_date(value):
+    return calendar.timegm(value) if value else None
 
 
 def parse(data, base):
@@ -248,17 +270,14 @@ def parse(data, base):
         except ValueError:
             continue
 
-        def date(key):
-            return calendar.timegm(e[key]) if e.get(key) else None
-
         entries.append(
             dict(
                 guid=e.get("id", link)[:2048],
                 url=link,
                 title=clean(e.title)[:400],
                 body=clean(e.get("summary", ""))[:1200],
-                published=date("published_parsed"),
-                modified=date("updated_parsed"),
+                published=feed_date(e.get("published_parsed")),
+                modified=feed_date(e.get("updated_parsed")),
             )
         )
     return entries
@@ -344,6 +363,6 @@ async def collect():
         connector=aiohttp.TCPConnector(resolver=Resolver(), limit=4, limit_per_host=1),
         cookie_jar=aiohttp.DummyCookieJar(),
         auto_decompress=False,
-        headers={"Accept-Encoding": "gzip, deflate", "User-Agent": "NewsHub/1.0"},
+        headers={"Accept-Encoding": "gzip, deflate, br", "User-Agent": "NewsHub/1.0"},
     ) as client:
         await asyncio.gather(*(poll(r) for r in rows))

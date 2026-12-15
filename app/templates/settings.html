@@ -30,11 +30,18 @@
 {% elif tab=="ai" %}
   <section class="box stack">
     <div class="between flow">
-      <h2>{{ ai_status }}</h2>
+      <h2>Сводки · {{ ai_status }}</h2>
       <form method="post">
         {{ hidden() }}{{ submit('probe', 'Проверить каталог') }}
       </form>
     </div>
+    {% if ai_retry_at > now %}
+      {% if ai_status == '401' %}
+        <p>Шлюз отклонил ключ. Проверьте подключение и обновите ключ.</p>
+      {% else %}
+        <p>Следующая попытка не раньше {{ stamp(ai_retry_at, '%d.%m · %H:%M:%S') }}.</p>
+      {% endif %}
+    {% endif %}
     <small>Ключ {{'подключён' if key else 'не задан'}} · Стоимость неизвестна</small>
     {% for count,tokens in usage %}
       <span>{{ 'Сегодня' if loop.first else 'За месяц' }} (UTC) · {{ count }} запросов · {{ tokens }} токенов</span>

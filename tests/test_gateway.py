@@ -157,3 +157,25 @@ def test_grouping_keeps_different_places_and_plans_separate():
         add_story(c, "Government approved charter 2026")
         add_story(c, "Government may approve charter 2026")
         assert c.execute("select count(*) from events").fetchone()[0] == 4
+
+
+def test_timeout_does_not_hide_behind_connection_error():
+    init()
+    with db() as c:
+        assert ai.record_error(c, [], TimeoutError()) == "Тайм-аут шлюза"
+        assert get(c, "cooldown") > now()
+        assert (
+            ai.record_error(c, [], aiohttp.ClientConnectionError())
+            == "Ошибка соединения"
+        )
+
+
+def test_translation_and_sensitive_topics():
+    source = [{"id": 1, "title": "Анонс", "body": "Расписание матча"}]
+    summary = ai.Summary(**reply(1))
+    summary.title = "Матч сборной Угорщины"
+    assert ai.review_reason(summary, source, "ru")
+    summary.title = "Матч сборной Венгрии"
+    assert not ai.review_reason(summary, source, "ru")
+    for title in ["Ceasefire announced", "Режим прекращения огня", "Припинення вогню"]:
+        assert events.RISK.search(title)

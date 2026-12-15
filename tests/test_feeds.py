@@ -41,3 +41,37 @@ def test_feed():
     ]:
         with pytest.raises(ValueError):
             feeds.url(u)
+
+
+def test_decode_feeds_with_size_bounds(monkeypatch):
+    import asyncio
+    import gzip
+    import zlib
+
+    import brotli
+
+    class Stream:
+        def __init__(self, data):
+            self.data = data
+
+        async def iter_chunked(self, size):
+            for start in range(0, len(self.data), 8):
+                yield self.data[start : start + 8]
+
+    monkeypatch.setattr(feeds, "LIMIT", 256)
+    for encoding, encode in (
+        ("br", brotli.compress),
+        ("gzip", gzip.compress),
+        ("deflate", zlib.compress),
+        ("identity", bytes),
+    ):
+        data = encode(b"x" * 256)
+        assert asyncio.run(feeds.read_feed(Stream(data), encoding)) == b"x" * 256
+        with pytest.raises(ValueError):
+            asyncio.run(feeds.read_feed(Stream(encode(b"x" * 30000)), encoding))
+        if encoding != "identity":
+            with pytest.raises(ValueError):
+                asyncio.run(feeds.read_feed(Stream(data[:-1]), encoding))
+    with pytest.raises(ValueError):
+        asyncio.run(feeds.read_feed(Stream(b"x"), "unknown"))
+    assert feeds.clean("&lt;p&gt;Один &amp; два&lt;/p&gt;") == "Один & два"

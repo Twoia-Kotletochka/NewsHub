@@ -28,6 +28,7 @@ async def run(job, delay):
 def workers():
     with db() as c:
         put(c, "polling", False)
+        c.execute("update usage set status='Прервано' where status='Запрос'")
     return [
         lambda j=j, d=d: run(j, d)
         for j, d in [

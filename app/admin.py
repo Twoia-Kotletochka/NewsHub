@@ -195,6 +195,7 @@ def context(c, q, tab, id, page):
         cfg=get(c, "ai", ai.DEFAULT),
         key=bool(ai.key(c)),
         ai_status=get(c, "ai_status", "Нет запросов"),
+        ai_retry_at=get(c, "cooldown", 0),
         size=round(storage.FILE.stat().st_size / 1048576, 2),
     )
     data["sources"] = list(c.execute("select * from feeds order by id"))
@@ -518,9 +519,10 @@ def change(c, action, f, id, tab, request):
                 versions[task] = history[-10:]
         put(c, "prompt_versions", versions)
         put(c, "ai", cfg)
-        if f.get("key") or old["base"] != base or get(c, "ai_status") != "401":
+        if f.get("key") or old["base"] != base:
             put(c, "cooldown", 0)
-        put(c, "ai_fail", 0)
+            put(c, "ai_fail", 0)
+            put(c, "ai_status", "Настройки подключения изменены")
     elif action == "tg":
         admins = f["admins"].strip()
         if admins and not all(i.strip().isdigit() for i in admins.split(",")):
@@ -583,9 +585,9 @@ async def post(request: Request):
                 key = ai.key(c)
             models = await ai.request(cfg, key, "models")
             ok = any(m["id"] == cfg["model"] for m in models["data"])
-            with db() as c:
-                put(c, "ai_status", "Модель найдена" if ok else "Нет модели")
-            return redirect("ai")
+            return redirect(
+                "ai", ok="Модель найдена" if ok else "Нет модели в каталоге"
+            )
         if action == "summary":
             if f["lang"] not in ("ru", "uk"):
                 raise ValueError()

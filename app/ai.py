@@ -52,6 +52,10 @@ def review_reason(summary, sources, lang):
     foreign_letters = "[іїєґ]" if lang == "ru" else "[ыэёъ]"
     if re.search(foreign_letters, text, re.I):
         return "Смешение языков"
+    if lang == "ru" and re.search(
+        r"\b(?:МЗС|Угорщин[а-я]*|Туреччин[а-я]*|Словаччин[а-я]*)\b", text, re.IGNORECASE
+    ):
+        return "Проверьте перевод названий"
     if re.search(r"\b(в|на|и|для|от|з|у|і)\s+\1\b", text, re.I):
         return "Повтор слова"
     if len(summary.body) > 500:
@@ -113,7 +117,7 @@ async def request(cfg, token, route, data=None):
     check_base(cfg["base"])
     async with aiohttp.ClientSession(
         headers={"Authorization": "Bearer " + token},
-        timeout=aiohttp.ClientTimeout(total=45),
+        timeout=aiohttp.ClientTimeout(total=120 if data else 45, connect=10),
     ) as client:
         async with client.request(
             "POST" if data else "GET",
@@ -229,6 +233,8 @@ def instructions(cfg, lang):
         + " Опирайся только на sources своего события. candidates нужны исключительно для сравнения, их факты не используй. "
         "related равен 0, если нет уверенности в полном совпадении события. "
         "Сохрани модальность и атрибуцию. Не представляй прогноз, намерение или заявление как свершившийся факт. "
+        "Используй общепринятые на целевом языке имена и географические названия. "
+        "Не придумывай сокращения. При сомнениях сохрани полное название и отметь review=true. "
         "Не добавляй имена, должности, числа, причины, выводы и даты из памяти. "
         "Для короткой выдержки достаточно одного предложения, не повторяй мысль для длины. "
         "При одном источнике используй косвенную речь без служебных пометок. "
@@ -360,7 +366,14 @@ def record_error(c, items, exc):
             )
     else:
         code = getattr(exc, "status", None)
-        status = str(code or "Ошибка соединения")
+        status = str(
+            code
+            or (
+                "Тайм-аут шлюза"
+                if isinstance(exc, TimeoutError)
+                else "Ошибка соединения"
+            )
+        )
         wait = retry_delay((getattr(exc, "headers", None) or {}).get("Retry-After", ""))
         failures = get(c, "ai_fail", 0) + 1
         put(c, "ai_fail", failures)

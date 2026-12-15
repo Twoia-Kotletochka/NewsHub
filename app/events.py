@@ -45,6 +45,7 @@ FORECAST = re.compile(
     re.I,
 )
 RISK = re.compile(
+    "прекращени[ея] огня|припинення вогню|cease[ -]?fire|перемир|"
     "отрица|опроверг|спрост|запереч|denies|denied|unconfirmed|загиб|погиб|убит|killed|атака|удар|взрыв|вибух|explosion|alleged|військов|военн|military|обстр[еі]л|shelling|ВСУ|ЗСУ|пострада|поранен|injured",
     re.I,
 )

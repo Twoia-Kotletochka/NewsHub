@@ -70,3 +70,40 @@ def test_no_local_ai_budgets_or_quota_inputs():
             for name in ["daily", "monthly", "day_tokens", "month_tokens"]:
                 assert name not in config
                 assert f'name="{name}"' not in response.text
+
+
+def test_catalog_and_edits_preserve_gateway_backoff(monkeypatch):
+    from app.db import put
+
+    async def catalog(*args):
+        return {"data": [{"id": "auto"}]}
+
+    monkeypatch.setattr(ai, "request", catalog)
+    base = "http://localhost"
+    with TestClient(app, base_url=base, headers={"Origin": base}) as client:
+        until = now() + 400
+        with db() as c:
+            c.execute(
+                "insert into sessions values(?,?)", (digest("fixture"), now() + 60)
+            )
+            put(c, "ai", dict(ai.DEFAULT, model="auto"))
+            put(c, "ai_status", "429")
+            put(c, "cooldown", until)
+        client.cookies.set("hub", "fixture")
+        response = client.post("/admin", data={"tab": "ai", "action": "probe"})
+        assert "Модель найдена" in response.text
+        response = client.post(
+            "/admin",
+            data=dict(
+                ai.PROMPTS,
+                tab="ai",
+                action="ai",
+                model="auto",
+                base=ai.DEFAULT["base"],
+                minimum="40",
+            ),
+        )
+        assert "Следующая попытка" in response.text
+        with db() as c:
+            assert get(c, "ai_status") == "429"
+            assert get(c, "cooldown") == until

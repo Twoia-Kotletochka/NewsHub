@@ -3,6 +3,7 @@ uvicorn
 jinja2
 python-multipart
 aiohttp
+brotli>=1.2
 feedparser
 defusedxml
 argon2-cffi
