@@ -15,6 +15,7 @@ STATES = {
 }
 REVIEW_REASON = """case when j.state in ('review','skipped') then
         case when j.version!=e.version then 'Материалы обновились'
+             when json_extract(j.payload,'$.skip_reason') is not null then json_extract(j.payload,'$.skip_reason')
              when nullif(a.reason,'') is not null then a.reason
              when j.state='skipped' then 'Не прошла автопроверка или истёк срок'
              when json_extract(t.rule,'$.mode')='review' then 'По правилу площадки'

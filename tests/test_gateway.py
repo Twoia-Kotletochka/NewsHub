@@ -283,3 +283,50 @@ def test_gateway_timeout_defers_only_affected_events(monkeypatch):
         ai.record_error(c, [item], exc)
         assert get(c, "cooldown") == clock + 600
         assert c.execute("select attempts from ai_retry").fetchone()[0] == 2
+
+
+def test_source_check_skips_generation_but_retains_history():
+    from app import moderation, publishing
+    from app.db import rule
+
+    init()
+    with db() as c:
+        put(c, "ready", True)
+        blocked = add_story(c, "Опровержение")
+        clean = add_story(c, "Концерт")
+        c.execute("update events set review=1 where id=?", (blocked,))
+        target = c.execute("select * from targets").fetchone()
+        trial = publishing.select(c, target, rule(True), now(), True)
+        skipped = next(e for e in trial if e["event"] == blocked)
+        assert skipped["state"] == "skip" and "Исходный материал" in skipped["reason"]
+        assert not c.execute("select 1 from jobs").fetchone()
+    assert shortlist(40) == {"ru": [clean]}
+    asyncio.run(publishing.cycle())
+    asyncio.run(publishing.cycle())
+    with db() as c:
+        summary = moderation.queue(c, {"state": "skipped"}, "channels", 0)
+        assert summary["job_total"] == 1
+        assert summary["jobs"][0]["reason"] == skipped["reason"]
+        assert summary["jobs"][0]["story"]["links"]
+        assert not c.execute("select 1 from posts").fetchone()
+        # A second target explicitly asking for review still needs the summary.
+        c.execute(
+            "insert into targets(name,chat,rule,active) values('Other','fixture',?,1)",
+            (json.dumps(dict(rule(True), mode="review")),),
+        )
+    assert set(shortlist(40)["ru"]) == {clean, blocked}
+
+
+def test_second_candidate_uses_topic_only_to_break_ties():
+    init()
+    with db() as c:
+        first = add_story(c, "Экономика")
+        recent = add_story(c, "Выставка", age=10)
+        game = add_story(c, "Гонка", age=60)
+        add_story(c, "Путешествие", age=120)
+        c.execute("update events set region='Украина' where id=?", (first,))
+        c.execute("update events set topic='Игры' where id=?", (game,))
+    assert shortlist(40)["ru"] == [first, game]
+    with db() as c:
+        c.execute("update feeds set priority=1 where name='Выставка'")
+    assert shortlist(40)["ru"] == [first, recent]

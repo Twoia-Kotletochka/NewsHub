@@ -205,10 +205,15 @@ def select(c, t, r, at, simulate=False):
     sql = """select * from events e where updated>? and exists(select 1 from stories where event=e.id
  and coalesce(published,received)>=?)"""
     args = [at - 86400, at - 86400]
+    needs_summary = t["chat"] or not get(c, "originals")
     if not simulate:
-        if t["chat"] or not get(c, "originals"):
-            sql += " and exists(select 1 from variants where event=e.id and version=e.version and lang=?)"
-            args.append(r["lang"])
+        sql += """ and not exists(select 1 from jobs where target=? and event=e.id and version=e.version and lang=?)"""
+        args.extend((t["id"], r["lang"]))
+        if needs_summary:
+            # Automatic source checks can finish before a summary exists.
+            sql += """ and ((e.review=1 and ?='auto') or exists(
+                select 1 from variants where event=e.id and version=e.version and lang=?))"""
+            args.extend((r["mode"], r["lang"]))
         if t["chat"]:
             sql += " and exists(select 1 from stories where event=e.id and coalesce(published,received)>=?)"
             args.append(t["active"])
@@ -222,12 +227,13 @@ def select(c, t, r, at, simulate=False):
         ):
             continue
 
-        old = c.execute(
-            "select state from jobs where event=? and version=? and lang=? and target=?",
-            (e["id"], e["version"], r["lang"], t["id"]),
-        ).fetchone()
-        if old and not simulate:
-            continue
+        old = (
+            simulate
+            and c.execute(
+                "select 1 from jobs where event=? and version=? and lang=? and target=?",
+                (e["id"], e["version"], r["lang"], t["id"]),
+            ).fetchone()
+        )
         e["score"], _ = score(c, e["id"], at)
         state, reason, due = decision(r, e, at, zone, paused)
         if old:
@@ -243,8 +249,12 @@ def select(c, t, r, at, simulate=False):
             reason += " · цель выключена"
         if state != "skip":
             payload = snapshot(c, e, r["lang"])
-            if not payload["body"] and (t["chat"] or not get(c, "originals")):
-                state, reason, due = "skip", "Нет сводки", 0
+            if not payload["body"]:
+                if state == "skipped":
+                    reason = "Исходный материал не прошёл автопроверку"
+                    payload["skip_reason"] = reason
+                elif needs_summary:
+                    state, reason, due = "skip", "Нет сводки", 0
             if state != "skip" and t["chat"]:
                 previous = previous_delivery(c, t["id"], e["id"], r["lang"])
                 if previous and not significant(

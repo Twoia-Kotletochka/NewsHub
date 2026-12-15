@@ -58,27 +58,26 @@ def shortlist(minimum):
                         and min(e["created"], e["latest"]) < target["active"]
                     ):
                         continue
-                    if decision(rule, e, at, zone)[0] == "skip":
+                    if decision(rule, e, at, zone)[0] not in ("queued", "review"):
                         continue
                     if (target["id"], e["id"], e["version"]) in seen:
                         continue
                     ranked.append(e)
                     break
             if ranked:
-                ranked.sort(key=lambda e: (-e["score"], -e["latest"], e["id"]))
-                first = ranked[0]
-                # Break ties in favour of another region or topic.
-                second = next(
-                    (
-                        e
-                        for e in ranked[1:]
-                        if e["score"] == first["score"]
-                        and (e["region"], e["topic"])
-                        != (first["region"], first["topic"])
-                    ),
-                    None,
-                )
+                first = max(ranked, key=lambda e: (e["score"], e["latest"], -e["id"]))
                 batches[lang] = [first["id"]]
                 if len(ranked) > 1:
-                    batches[lang].append((second or ranked[1])["id"])
+                    # Among the remaining leaders prefer another topic, then another region.
+                    second = max(
+                        (e for e in ranked if e["id"] != first["id"]),
+                        key=lambda e: (
+                            e["score"],
+                            e["topic"] != first["topic"],
+                            e["region"] != first["region"],
+                            e["latest"],
+                            -e["id"],
+                        ),
+                    )
+                    batches[lang].append(second["id"])
         return batches

@@ -42,12 +42,12 @@
       {% set review = j.state == 'review' %}
       <div class="line queue-item">
         <div class="between flow">
-          <small>#{{ j.id }} · {{ j.name }} · {{ j.lang|upper }} · {{ stamp(j.due) }}</small>
+          <small>#{{ j.id }} · {{ j.name }} · {{ (j.story.lang or j.lang)|upper }} · {{ stamp(j.due) }}</small>
           <small class="job-status {{ 'accent' if review }}">{{ job_states[j.state] }}</small>
         </div>
         <details>
           <summary>{{ j.story.title }}</summary>
-          <p>{{ j.story.body }}</p>
+          {% if j.story.body %}<p>{{ j.story.body }}</p>{% endif %}
           {% if j.related_title %}
             <a class="comparison" href="?tab=event&id={{ j.related }}">
               <small>Сравнить с событием #{{ j.related }}</small>{{ j.related_title }} ↗
