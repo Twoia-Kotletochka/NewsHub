@@ -261,3 +261,25 @@ def test_automatic_repair_finishes_without_approval(fixed, monkeypatch):
             "sent" if fixed else "skipped"
         ]
         assert c.execute("select count(*) from posts").fetchone()[0] == int(fixed)
+
+
+def test_gateway_timeout_defers_only_affected_events(monkeypatch):
+    init()
+    clock = now()
+    monkeypatch.setattr(ai, "now", lambda: clock)
+    with db() as c:
+        put(c, "ai_fail", 6)
+        delayed = add_story(c, "ocean")
+        ready = add_story(c, "mountains")
+        item = ai.collect_article(c, delayed, "ru")
+        ai.record_error(c, [item], TimeoutError())
+        assert clock < get(c, "cooldown") <= clock + 45
+        assert c.execute("select due from ai_retry").fetchone()[0] == clock + 180
+    assert shortlist(40)["ru"] == [ready]
+    with db() as c:
+        exc = aiohttp.ClientResponseError(
+            None, (), status=503, headers={"Retry-After": "600"}
+        )
+        ai.record_error(c, [item], exc)
+        assert get(c, "cooldown") == clock + 600
+        assert c.execute("select attempts from ai_retry").fetchone()[0] == 2

@@ -120,7 +120,8 @@ async def request(cfg, token, route, data=None):
     check_base(cfg["base"])
     async with aiohttp.ClientSession(
         headers={"Authorization": "Bearer " + token},
-        timeout=aiohttp.ClientTimeout(total=120 if data else 45, connect=10),
+        # Allow the gateway's 180 s provider timeout and a fallback attempt.
+        timeout=aiohttp.ClientTimeout(total=270 if data else 45, connect=10),
     ) as client:
         async with client.request(
             "POST" if data else "GET",
@@ -436,39 +437,36 @@ def retry_delay(header):
         return 0
 
 
+def defer_items(c, items, delay):
+    for item in items:
+        c.execute(
+            """insert into ai_retry values(?,?,?,1,?)
+            on conflict(event,version,lang) do update set attempts=attempts+1,
+            due=unixepoch()+min(3600,?*(1<<min(attempts,6)))""",
+            (item.event, item.version, item.lang, now() + delay, delay),
+        )
+
+
 def record_error(c, items, exc):
     if isinstance(
         exc, (ValueError, KeyError, IndexError, TypeError)
     ) and not isinstance(exc, aiohttp.ClientError):
-        # Do not let a malformed response stall all other events. Retry separately.
         status = "Неверный ответ"
-        for item in items:
-            c.execute(
-                """insert into ai_retry values(?,?,?,1,?)
-                on conflict(event,version,lang) do update set attempts=attempts+1,
-                due=unixepoch()+min(3600,60*(1<<min(attempts,6)))""",
-                (item.event, item.version, item.lang, now() + 60),
-            )
+        defer_items(c, items, 60)
     else:
         code = getattr(exc, "status", None)
-        status = str(
-            code
-            or (
-                "Тайм-аут шлюза"
-                if isinstance(exc, TimeoutError)
-                else "Ошибка соединения"
-            )
-        )
+        timeout = isinstance(exc, TimeoutError)
+        status = str(code or ("Тайм-аут шлюза" if timeout else "Ошибка соединения"))
         wait = retry_delay((getattr(exc, "headers", None) or {}).get("Retry-After", ""))
         failures = get(c, "ai_fail", 0) + 1
         put(c, "ai_fail", failures)
-        put(
-            c,
-            "cooldown",
-            2**40
-            if code == 401
-            else now() + max(wait, 30 * 2 ** min(failures, 6) + random.randrange(30)),
-        )
+        if timeout or code in (408, 500, 502, 503, 504):
+            # A slow completion should not stop unrelated news for half an hour.
+            defer_items(c, items, 180)
+            delay = 30 + random.randrange(15)
+        else:
+            delay = 30 * 2 ** min(failures, 6) + random.randrange(30)
+        put(c, "cooldown", 2**40 if code == 401 else now() + max(wait, delay))
     put(c, "ai_status", status)
     log(c, "ИИ", status)
     return status
