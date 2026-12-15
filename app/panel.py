@@ -16,6 +16,22 @@ def telegram_view(c, targets, at, zone):
             continue
         target["check"] = get(c, f"tg_check:{target['id']}", {})
         r = target["rule"]
+        target["quiet_now"] = publishing.quiet(r, at, zone)
+        target["queue"] = c.execute(
+            """select count(*) filter(where state='queued') queued,
+                      min(due) filter(where state='queued') due,
+                      count(*) filter(where state='review') review
+               from jobs where target=?""",
+            (target["id"],),
+        ).fetchone()
+        target["delivery"] = c.execute(
+            """select coalesce(sum(p.attempts),0) attempts,
+                      count(*) filter(where p.state='sent') sent,
+                      count(*) filter(where p.state in ('pending','sending')) pending,
+                      count(*) filter(where p.state in ('failed','unknown','expired')) errors
+               from issues i join parts p on p.issue=i.id where i.target=?""",
+            (target["id"],),
+        ).fetchone()
         # Only published snapshots are used for the formatting preview.
         row = c.execute(
             "select event,payload,lang from posts where lang=? order by id desc limit 1",
@@ -38,6 +54,7 @@ def telegram_view(c, targets, at, zone):
         bot_check=get(c, "bot_check", {}),
         polling=get(c, "polling", False),
         poll_error=get(c, "poll_error", ""),
+        retry_at=get(c, "tg_until", 0),
         commands=telegram.COMMANDS,
         chat_types={
             "private": "Личный чат",

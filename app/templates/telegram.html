@@ -9,7 +9,7 @@
     <div><small>Команды</small><b>{{ 'Выключены' if not allowed else 'Нет управляющих' if not admins else 'Принимаются' if polling else 'Нет связи' if poll_error else 'Ожидание' }}</b></div>
     <div><small>Получатели</small><b>Проверено {{ targets|selectattr('chat')|selectattr('verified')|list|length }} из {{ targets|length - 1 }}</b></div>
   </div>
-  {% if not allowed %}<p>Реальные отправки и команды выключены. Можно проверить подключение, настроить отбор и посмотреть сообщение без отправки.</p>
+  {% if not allowed %}<p>Отправка и команды выключены на сервере. Проверка прав и пробный цикл не отправляют сообщений. После запуска рабочего режима доставку нужно включить отдельно для каждого получателя.</p>
   {% elif poll_error %}<p>Ошибка приёма команд · {{ poll_error }}{% if poll_error=='409' %}. Проверьте webhook и другие процессы опроса.{% endif %}</p>{% endif %}
   {% if bot_check.error %}<p class="accent">{{ bot_check.error }}</p>{% endif %}
   <form method="post" class="row flow">
@@ -27,7 +27,16 @@
         <h2 class="row">{{ icon('send') }} {{ t.name }}</h2>
         <small>{{ chat_types.get(t.check.kind,'Чат') }}{% if t.check.title %} · {{ t.check.title }}{% endif %} · {{ t.chat }}</small>
       </div>
-      <span class="status-label">{{ 'Доставка выключена' if not allowed or not t.active else 'Нет доступа' if not t.verified else 'На паузе' if paused or t.rule.mode=='pause' else 'Ожидает связи' if not polling else 'Доставка включена' }}</span>
+      <span class="status-label">
+        {% if not t.active %}Получатель выключен
+        {% elif not allowed %}Отправка выключена на сервере
+        {% elif not t.verified %}Права не подтверждены
+        {% elif paused or t.rule.mode=='pause' %}На паузе
+        {% elif not polling %}Нет связи с ботом
+        {% elif retry_at > now %}Повтор после {{ stamp(retry_at) }}
+        {% elif t.quiet_now %}Тихие часы
+        {% else %}Доставка включена{% endif %}
+      </span>
     </div>
     <div class="status-grid">
       <div><small>Права</small><b>{{ 'Можно публиковать' if t.verified and t.check.kind=='channel' else 'Проверены' if t.verified else 'Не подтверждены' if t.check.error else 'Не проверены' }}</b><small>{{ 'Администратор · ' if t.check.role=='administrator' }}{{ stamp(t.check.at or t.verified) }}</small></div>
@@ -35,13 +44,27 @@
       <div><small>Порог / срочные</small><b>{{ t.rule.threshold }} / {{ t.rule.urgent }} баллов</b></div>
       <div><small>Тихие часы</small><b>{{ t.rule.quiet or 'Выключены' }}</b></div>
     </div>
+    <div>
+      <div class="between flow">
+        <b>{{ 'Попыток отправки ещё не было' if not t.delivery.attempts else 'Доставлено частей · '~t.delivery.sent }}</b>
+        <a class="accent" href="?tab=channels&target={{ t.id }}">Очередь · {{ t.queue.queued }} →</a>
+      </div>
+      {% if t.delivery.errors %}<a class="accent" href="?tab=channels#delivery">Ошибки или истёк срок · {{ t.delivery.errors }} →</a>{% endif %}
+      {% if t.queue.review %}<a class="accent" href="?tab=channels&state=review&target={{ t.id }}">На одобрении · {{ t.queue.review }} →</a>{% endif %}
+      {% if t.delivery.pending %}<small>Частей в обработке · {{ t.delivery.pending }}</small>{% endif %}
+      {% if t.quiet_now %}<small>Сейчас тихие часы до {{ t.rule.quiet.split('-')[1] }} · {{ zone }}. {{ 'Срочные материалы могут выйти раньше.' if t.rule.interrupt else 'Все отправки ждут окончания тишины.' }}</small>{% endif %}
+      {% if not t.active %}<small>Отбор для получателя выключен. После включения будут учитываться только новые события.</small>
+      {% elif not ready %}<small>Завершите начальную настройку для запуска расписания.</small>
+      {% elif t.rule.mode=='manual' %}<small>В ручном режиме выходят только назначенные выпуски.</small>
+      {% elif t.queue.due %}<small>Ближайшее задание · {{ stamp(t.queue.due) }}</small>
+      {% elif not t.delivery.pending and not t.queue.review %}<small>Нет запланированных материалов. Пробный цикл покажет причины отбора.</small>{% endif %}
+    </div>
     {% if t.check.error %}<p class="accent">{{ t.check.error }}</p>{% endif %}
     <form method="post" class="row flow">
       {{ hidden(t.id) }}
       {% if bot %}{{ submit('verify','Проверить права','','shield') }}{% endif %}
       <a class="btn" href="?tab=automation#target-{{ t.id }}">{{ icon('sliders-horizontal',16) }} Правила</a>
       {{ submit('trial','Пробный цикл','','zap') }}
-      <a class="accent" href="?tab=channels&target={{ t.id }}">Очередь →</a>
     </form>
     <details class="message-preview">
       <summary>Предпросмотр сообщения</summary>

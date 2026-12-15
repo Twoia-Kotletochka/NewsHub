@@ -156,3 +156,27 @@ def test_draft_protected_in_queue(owner):
     with db() as c:
         assert not c.execute("select 1 from drafts").fetchone()
         assert c.execute("select 1 from jobs where state='sent'").fetchone()
+
+
+def test_telegram_diagnostics_separate_permissions_queue_and_delivery(owner):
+    with db() as c:
+        c.execute(
+            "update targets set verified=1,rule=json_set(rule,'$.quiet','') where id=2"
+        )
+    page = owner.get("/admin?tab=tg").text
+    assert "выключены на сервере" in page and "Получатель выключен" in page
+    assert "Попыток отправки ещё не было" in page and "Очередь · 0" in page
+    assert 'value="enable"' not in page
+    with db() as c:
+        c.execute("update targets set active=1 where id=2")
+        c.execute(
+            "insert into jobs(target,state,due) values(2,'queued',?)", (now() + 600,)
+        )
+        c.execute("insert into issues(target,at) values(2,?)", (now(),))
+        c.execute(
+            "insert into parts(issue,state,attempts) values(1,'sent',1),(1,'unknown',1),(1,'pending',0)"
+        )
+    page = owner.get("/admin?tab=tg").text
+    assert "Отправка выключена на сервере" in page and "Очередь · 1" in page
+    assert "Доставлено частей · 1" in page and "Частей в обработке · 1" in page
+    assert "Ошибки или истёк срок · 1" in page
