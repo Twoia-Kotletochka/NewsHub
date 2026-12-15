@@ -53,11 +53,18 @@
     {{ submit('import', 'Импортировать выбранные', 'primary') }}
   </form>
 {% endif %}
+<form class="box row flow field-row catalog-search">
+  <input type="hidden" name="tab" value="sources">
+  {{ field('find','Поиск по каталогу',q.get('find',''),'search','placeholder="Издание, регион, тема или язык"') }}
+  {{ choice('status','Состояние',{'':'Все источники','errors':'Ошибки · '~failed_feeds,'on':'Активные','off':'На паузе','archive':'Архив'},q.status) }}
+  <button type="submit" class="btn">{{ icon('search',16) }} Найти</button>
+  {% if q.get('find') or q.status %}<a class="btn" href="?tab=sources">Сбросить</a>{% endif %}
+</form>
 <form method="post" class="box catalog" data-confirm="Применить к выбранным источникам?">
   {{ hidden() }}
   <div class="catalog-head">
-    <h2>Каталог <span>{{ sources|length }}</span></h2>
-    {% if sources %}
+    <h2>Каталог <span>{{ catalog|length }}{% if catalog|length != sources|length %} из {{ sources|length }}{% endif %}</span></h2>
+    {% if catalog %}
       <button type="button" class="btn" data-all>Выбрать все</button>
       <select name="state" aria-label="Действие с выбранными источниками">
         {% for value, text in [('check','Опросить'), ('on','Включить'), ('off','Пауза'), ('archive','Архив')] %}
@@ -67,7 +74,7 @@
       {{ submit('bulk', 'Применить', 'primary') }}
     {% endif %}
   </div>
-  {% for s in sources %}
+  {% for s in catalog %}
     {% set active = s.state == 'on' %}
     <div class="source-row">
       <label class="source-info">
@@ -87,6 +94,6 @@
       <a class="edit-source" href="?tab=sources&id={{ s.id }}" title="Изменить" aria-label="Изменить источник {{ s.name }}">{{ icon("pencil",17) }}</a>
     </div>
   {% else %}
-    {{ empty("Добавьте RSS или импортируйте каталог.") }}
+    {{ empty("По этим фильтрам источников нет." if sources else "Добавьте RSS или импортируйте каталог.") }}
   {% endfor %}
 </form>

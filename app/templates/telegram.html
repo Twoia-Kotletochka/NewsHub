@@ -1,0 +1,94 @@
+<section class="box stack">
+  <div class="between flow">
+    <h2 class="row">{{ icon('bot') }} Подключение Telegram</h2>
+    <span class="status-label">{{ 'Рабочий режим' if allowed else 'Режим проверки' }}</span>
+  </div>
+  <div class="status-grid">
+    <div><small>Бот</small><b>{{ '@' ~ bot_check.username if bot_check.username else 'Токен сохранён' if bot else 'Токен не задан' }}</b></div>
+    <div><small>Доступ к API</small><b>{{ 'Ошибка проверки' if bot_check.error else 'Проверен' if bot_check.at else 'Не проверен' }}</b></div>
+    <div><small>Команды</small><b>{{ 'Выключены' if not allowed else 'Нет управляющих' if not admins else 'Принимаются' if polling else 'Нет связи' if poll_error else 'Ожидание' }}</b></div>
+    <div><small>Получатели</small><b>Проверено {{ targets|selectattr('chat')|selectattr('verified')|list|length }} из {{ targets|length - 1 }}</b></div>
+  </div>
+  {% if not allowed %}<p>Реальные отправки и команды выключены. Можно проверить подключение, настроить отбор и посмотреть сообщение без отправки.</p>
+  {% elif poll_error %}<p>Ошибка приёма команд · {{ poll_error }}{% if poll_error=='409' %}. Проверьте webhook и другие процессы опроса.{% endif %}</p>{% endif %}
+  {% if bot_check.error %}<p class="accent">{{ bot_check.error }}</p>{% endif %}
+  <form method="post" class="row flow">
+    {{ hidden() }}
+    {% if bot %}{{ submit('check_bot','Проверить бота','','refresh-cw') }}{% endif %}
+    {% if bot_check.at %}<small>Проверка · {{ stamp(bot_check.at) }}{% if not bot_check.error %} · Webhook отсутствует{% endif %}</small>{% endif %}
+    <a class="accent" href="?tab=channels#delivery">Журнал доставки →</a>
+  </form>
+</section>
+<div class="between flow"><h2>Получатели</h2><a href="?tab=schedule" class="accent">Расписание →</a></div>
+{% for t in targets if t.chat %}
+  <section class="box stack">
+    <div class="between flow">
+      <div>
+        <h2 class="row">{{ icon('send') }} {{ t.name }}</h2>
+        <small>{{ chat_types.get(t.check.kind,'Чат') }}{% if t.check.title %} · {{ t.check.title }}{% endif %} · {{ t.chat }}</small>
+      </div>
+      <span class="status-label">{{ 'Доставка выключена' if not allowed or not t.active else 'Нет доступа' if not t.verified else 'На паузе' if paused or t.rule.mode=='pause' else 'Ожидает связи' if not polling else 'Доставка включена' }}</span>
+    </div>
+    <div class="status-grid">
+      <div><small>Права</small><b>{{ 'Можно публиковать' if t.verified and t.check.kind=='channel' else 'Проверены' if t.verified else 'Не подтверждены' if t.check.error else 'Не проверены' }}</b><small>{{ 'Администратор · ' if t.check.role=='administrator' }}{{ stamp(t.check.at or t.verified) }}</small></div>
+      <div><small>Режим отбора</small><b>{{ modes[t.rule.mode] }} · {{ t.rule.lang|upper }}</b></div>
+      <div><small>Порог / срочные</small><b>{{ t.rule.threshold }} / {{ t.rule.urgent }} баллов</b></div>
+      <div><small>Тихие часы</small><b>{{ t.rule.quiet or 'Выключены' }}</b></div>
+    </div>
+    {% if t.check.error %}<p class="accent">{{ t.check.error }}</p>{% endif %}
+    <form method="post" class="row flow">
+      {{ hidden(t.id) }}
+      {% if bot %}{{ submit('verify','Проверить права','','shield') }}{% endif %}
+      <a class="btn" href="?tab=automation#target-{{ t.id }}">{{ icon('sliders-horizontal',16) }} Правила</a>
+      {{ submit('trial','Пробный цикл','','zap') }}
+      <a class="accent" href="?tab=channels&target={{ t.id }}">Очередь →</a>
+    </form>
+    <details class="message-preview">
+      <summary>Предпросмотр сообщения</summary>
+      {% if t.sample %}
+        <small>Пример оформления по последней новости сайта на языке {{ t.rule.lang|upper }}. Правила отбора проверяются пробным циклом.</small>
+        {% for part in t.sample %}<div class="bubble">{{ part }}</div>{% endfor %}
+      {% else %}<p>Пока нет публикаций на этом языке. Создайте черновик в редакторе.</p>{% endif %}
+      <a href="?tab=edit&target={{ t.id }}&lang={{ t.rule.lang }}" class="accent">Открыть редактор →</a>
+    </details>
+    {% if t.active %}
+      <form method="post" data-confirm="Выключить доставку и отменить ожидающие задания этой цели?">{{ hidden(t.id) }}{{ submit('disable','Выключить доставку') }}</form>
+    {% else %}
+      <details>
+        <summary>Изменить получателя</summary>
+        <form method="post" class="grid">
+          {{ hidden(t.id) }}{{ field('name','Название',t.name,'text','maxlength="80" required') }}{{ field('chat','Числовой ID чата',t.chat,'text','required') }}{{ submit('edit_target','Сохранить изменения') }}
+        </form>
+        <form method="post" class="remove-target" data-confirm="Удалить этого получателя и его правила?">{{ hidden(t.id) }}{{ submit('remove_target','Удалить получателя','','trash-2') }}</form>
+      </details>
+      {% if allowed and polling and t.verified and admins %}
+        <form method="post" data-confirm="Разрешить реальные публикации в этот чат?">{{ hidden(t.id) }}{{ submit('enable','Включить доставку','primary') }}</form>
+      {% endif %}
+    {% endif %}
+  </section>
+{% else %}<small>Добавьте личный чат, группу или канал для проверки.</small>{% endfor %}
+<div class="pair">
+  <form method="post" class="box stack">
+    {{ hidden() }}
+    <h2 class="row">{{ icon('shield') }} Доступ к боту</h2>
+    {{ field('token','Заменить токен' if bot else 'Токен BotFather','','password','autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить прежний"' if bot else 'autocomplete="off"') }}
+    {{ field('admins','ID управляющих через запятую',admins) }}
+    <small>Управляющие могут отдавать команды в личном чате. Смена токена выключит все цели до новой проверки.</small>
+    {{ submit('tg','Сохранить доступ','primary') }}
+  </form>
+  <form method="post" class="box stack">
+    {{ hidden() }}
+    <h2 class="row">{{ icon('plus') }} Новый получатель</h2>
+    {{ field('name','Название','','text','maxlength="80" required') }}
+    {{ field('chat','Числовой ID чата','','text','required pattern="-?[1-9][0-9]*"') }}
+    <small>Для канала добавьте бота администратором с правом публикации. Для личного чата сначала откройте диалог.</small>
+    {{ submit('target','Добавить получателя','','plus') }}
+  </form>
+</div>
+<section class="box">
+  <details><summary>Команды и запуск</summary>
+    <p>Доступны управляющим в личном чате после включения приёма команд.</p>
+    <div class="row flow command-list">{% for command in commands %}<code>{{ command }}</code>{% endfor %}<code>/approve №</code><code>/reject №</code></div>
+    <p>Для запуска нужен отдельный бот без webhook и других процессов опроса. На сервере должен быть включён рабочий режим. Затем подтвердите доставку для каждого получателя отдельно.</p>
+  </details>
+</section>

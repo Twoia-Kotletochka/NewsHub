@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -8,10 +8,10 @@ import regex
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 
-from . import ai, events, feeds, moderation
+from . import ai, events, feeds, moderation, panel, telegram
 from . import db as storage
 from . import publishing as pub
-from .db import backup, db, get, log, now, put, rule, seal
+from .db import backup, db, get, log, now, put, seal
 
 router = APIRouter(prefix="/admin")
 NAV = {
@@ -156,18 +156,19 @@ def dashboard(c, start, at):
 
 
 def context(c, q, tab, id, page):
-    from .telegram import allowed
-
     at = now()
     zone = ZoneInfo(get(c, "zone", "Europe/Kyiv"))
     targets = [
         dict(dict(t), rule=json.loads(t["rule"]))
-        for t in c.execute("select * from targets")
+        for t in c.execute("select * from targets order by id")
     ]
     today = datetime.fromtimestamp(at, zone).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
-    start = int(today.timestamp()) - (int(q.get("days", 1)) - 1) * 86400
+    days = int(q.get("days", 1))
+    if days not in (1, 7, 30):
+        raise ValueError()
+    start = int((today - timedelta(days=days - 1)).timestamp())
     data = dict(
         nav=NAV,
         pending_reviews=c.execute(
@@ -194,7 +195,7 @@ def context(c, q, tab, id, page):
         public=get(c, "public", ""),
         admins=get(c, "admins", ""),
         bot=bool(get(c, "bot")),
-        allowed=allowed(),
+        allowed=telegram.allowed(),
         cfg=get(c, "ai", ai.DEFAULT),
         key=bool(ai.key(c)),
         ai_status=get(c, "ai_status", "Нет запросов"),
@@ -212,7 +213,26 @@ def context(c, q, tab, id, page):
         data.update(dashboard(c, start, at))
     if tab in ("home", "feed", "saved", "edit"):
         data["items"] = listing(c, tab, q, page * 30, zone)
+    data["failed_feeds"] = sum(
+        bool(r["failures"]) and r["state"] == "on" for r in data["sources"]
+    )
+    if tab == "home":
+        data["published"] = c.execute(
+            "select count(*) from posts where at>=?", (start,)
+        ).fetchone()[0]
+    if tab == "tg":
+        data.update(panel.telegram_view(c, targets, at, zone))
+    if tab == "settings":
+        data["copies"] = sorted(
+            (int(f.stat().st_mtime) for f in (storage.ROOT / "backups").glob("v*.db")),
+            reverse=True,
+        )
     if tab == "ai":
+        data["recent"] = list(
+            c.execute(
+                "select at,model,batch,status,tokens from usage order by id desc limit 10"
+            )
+        )
         data["usage"] = ai.usage(c)
         data["models"] = ai.by_model(c)
         data["versions"] = get(c, "prompt_versions", {})
@@ -224,6 +244,22 @@ def context(c, q, tab, id, page):
             "summary": "Сводка",
         }
     if tab == "sources":
+        term = q.get("find", "").strip().casefold()
+        state = q.get("status", "")
+        data["catalog"] = [
+            s
+            for s in data["sources"]
+            if (
+                not state
+                or s["state"] == state
+                or (state == "errors" and s["failures"] and s["state"] == "on")
+            )
+            and term
+            in " ".join(
+                str(s[k] or "")
+                for k in ("name", "family", "topic", "region", "lang", "country")
+            ).casefold()
+        ]
         data["errors"] = (
             list(
                 c.execute(
@@ -273,25 +309,30 @@ def context(c, q, tab, id, page):
             lang=lang,
             snapshots=snapshots,
         )
-    if tab in ("issues", "channels", "schedule"):
-        data.update(moderation.queue(c, q, tab, page))
+    if tab == "schedule":
+        data["scheduled"] = panel.schedule(c, targets, at, zone)
     if tab == "issues":
+        data["history"] = panel.archive(c, page)
         data["drafts"] = list(
             c.execute("select * from drafts order by updated desc limit 100")
         )
     if tab == "channels":
+        data.update(moderation.queue(c, q, tab, page))
         data["parts"] = list(
             c.execute(
                 "select p.*,t.name from parts p join issues i on i.id=p.issue join targets t on t.id=i.target order by p.id desc limit 50"
             )
         )
     if tab == "stats":
-        data["logs"] = list(
-            c.execute(
-                "select * from log order by id desc limit 100 offset ?", (page * 100,)
+        data.update(panel.analytics(c, q, start, page))
+    for t in targets:
+        t["available"] = bool(
+            t["active"]
+            and (
+                not t["chat"]
+                or (data["allowed"] and t["verified"] and get(c, "polling"))
             )
         )
-    for t in targets:
         t["next"] = (
             pub.next_slot(t["rule"], at, zone)
             if t["rule"]["mode"] in ("auto", "review")
@@ -337,6 +378,8 @@ def editorial(c, f, id, zone, save_only=False):
     if lang not in ("ru", "uk"):
         raise ValueError()
     values = (title, body, lang, json.dumps(ids), json.dumps(targets), now())
+    if id and not c.execute("select 1 from drafts where id=?", (id,)).fetchone():
+        id = 0
     if id:
         c.execute(
             "update drafts set title=?,body=?,lang=?,items=?,targets=?,updated=? where id=?",
@@ -364,12 +407,23 @@ def editorial(c, f, id, zone, save_only=False):
     count = 0
     for target in targets:
         t = c.execute("select * from targets where id=?", (target,)).fetchone()
-        if not t["active"] or (t["chat"] and not get(c, "polling")):
+        if (
+            not t
+            or not t["active"]
+            or (
+                t["chat"]
+                and (
+                    not telegram.allowed() or not t["verified"] or not get(c, "polling")
+                )
+            )
+        ):
             raise ValueError()
         r = json.loads(t["rule"])
         for i in ids:
             e = c.execute("select * from events where id=?", (i,)).fetchone()
             p = pub.snapshot(c, e, lang)
+            if not p:
+                raise ValueError()
             p.update(draft=id)
             if len(ids) == 1:
                 p.update(title=title, body=body, lang=lang)
@@ -393,6 +447,12 @@ def editorial(c, f, id, zone, save_only=False):
                     raise ValueError()
             state = "review" if e["review"] or r["mode"] == "review" else "queued"
             count += pub.enqueue(c, target, e, dict(r, lang=lang), state, due, p, True)
+    if not count:
+        return redirect(
+            "edit",
+            id=id,
+            error="Черновик сохранён. Выбранные версии уже есть в очереди или опубликованы.",
+        )
     return redirect("channels", ok=f"Добавлено в очередь · {count}")
 
 
@@ -403,7 +463,16 @@ def change(c, action, f, id, tab, request):
     if action == "save_source":
         feeds.save(c, feeds.source(f), id)
     elif action == "bulk":
+        filters = {
+            k: request.query_params[k]
+            for k in ("find", "status")
+            if request.query_params.get(k)
+        }
         ids = list(map(int, f.getlist("ids")))
+        if not ids:
+            return redirect(
+                "sources", error="Выберите источники для действия.", **filters
+            )
         state = f["state"]
         if state not in ("on", "off", "archive", "check"):
             raise ValueError()
@@ -412,8 +481,12 @@ def change(c, action, f, id, tab, request):
                 c.execute("update feeds set due=0 where id=? and state='on'", (i,))
             else:
                 c.execute("update feeds set state=? where id=?", (state, i))
+        log(c, "Источники", f"Массовое действие · {state} · {len(ids)}")
+        return redirect("sources", ok=f"Обработано источников · {len(ids)}", **filters)
     elif action == "import":
         rows = get(c, "preview", [])
+        if not f.getlist("ids"):
+            return redirect("sources", error="Выберите источники для импорта.")
         for i in f.getlist("ids"):
             if "error" not in rows[int(i)]:
                 feeds.save(c, rows[int(i)])
@@ -445,7 +518,7 @@ def change(c, action, f, id, tab, request):
             ),
         )
         events.refresh(c, id)
-        return redirect("event", id=id)
+        return redirect("event", id=id, ok="Данные события сохранены")
     elif action == "ready":
         put(c, "ready", True)
         return redirect()
@@ -456,9 +529,42 @@ def change(c, action, f, id, tab, request):
         log(c, "Копия", "Проверена")
     elif action == "saved":
         c.execute("update events set saved=1-saved where id=?", (id,))
+        params = {
+            k: v
+            for k, v in request.query_params.items()
+            if k
+            in (
+                "q",
+                "page",
+                "days",
+                "topic",
+                "region",
+                "source",
+                "exclude",
+                "regex",
+                "priority",
+                "country",
+                "lang",
+                "minimum",
+                "since",
+                "until",
+            )
+        }
+        return redirect(tab, **params)
     elif action == "regroup":
         events.regroup(c, int(f["story"]), int(f.get("other") or 0))
         return redirect("event", id=id)
+    elif action == "delete_draft":
+        if c.execute(
+            "select 1 from jobs where state in ('review','queued','sending') and json_extract(payload,'$.draft')=? limit 1",
+            (id,),
+        ).fetchone():
+            return redirect(
+                "issues", error="У этого черновика есть незавершённые публикации."
+            )
+        c.execute("delete from drafts where id=?", (id,))
+        c.execute("delete from config where k=?", (f"draft_time:{id}",))
+        return redirect("issues", ok="Черновик удалён")
     elif action in ("draft", "publish"):
         return editorial(c, f, id, zone)
     elif action in ("approve", "reject"):
@@ -474,27 +580,40 @@ def change(c, action, f, id, tab, request):
         return redirect(
             tab, ok="Одобрено" if action == "approve" else "Отклонено", **params
         )
-    elif action in ("rule", "simulate"):
+    elif action in ("rule", "simulate", "trial"):
         t = c.execute("select * from targets where id=?", (id,)).fetchone()
+        if not t:
+            return redirect(tab, error="Площадка больше не существует.")
         old = json.loads(t["rule"])
         if t["chat"]:
             old.setdefault("signature", "")
-        r = pub.read_rule(f, old)
-        if action == "simulate":
+        r = old if action == "trial" else pub.read_rule(f, old)
+        changes = {k: (v, r[k]) for k, v in old.items() if r[k] != v}
+        if action in ("simulate", "trial"):
             at = localtime(f.get("time"), zone)
             ctx = context(c, request.query_params, "automation", id, 0)
             for target in ctx["targets"]:
                 if target["id"] == id:
                     target["rule"] = r
+                    target["next"] = (
+                        pub.next_slot(r, at, zone)
+                        if r["mode"] in ("auto", "review")
+                        else None
+                    )
             return render(
                 request,
                 "admin",
                 **ctx,
                 simulation=pub.select(c, t, r, at, True),
-                changes={k: (v, r[k]) for k, v in old.items() if r[k] != v},
-                simtime=f.get("time"),
+                changes=changes,
+                simtime=f.get("time") or "",
+                simulation_target=t["name"],
             )
+        if not changes:
+            return redirect(tab, ok="Правила не изменились")
         c.execute("update targets set rule=? where id=?", (json.dumps(r), id))
+        if changes.keys() == {"signature"}:
+            return redirect(tab, ok="Подпись сохранена")
         c.execute(
             "delete from jobs where target=? and state in ('queued','review') and manual=0",
             (id,),
@@ -535,36 +654,17 @@ def change(c, action, f, id, tab, request):
             put(c, "cooldown", 0)
             put(c, "ai_fail", 0)
             put(c, "ai_status", "Настройки подключения изменены")
-    elif action == "tg":
-        admins = f["admins"].strip()
-        if admins and not all(i.strip().isdigit() for i in admins.split(",")):
-            raise ValueError()
-        put(c, "admins", admins)
-        if f.get("token"):
-            put(c, "bot", seal(f["token"].strip()))
-            put(c, "offset", 0)
-            put(c, "polling", False)
-            c.execute("update targets set active=0,verified=0 where chat is not null")
-    elif action == "target":
-        chat = str(int(f["chat"]))
-        c.execute(
-            "insert into targets(name,chat,rule) values(?,?,?)",
-            (f["name"][:80], chat, json.dumps(rule())),
-        )
-    elif action in ("disable", "enable"):
-        from .telegram import allowed
-
-        if action == "enable" and (not allowed() or not get(c, "polling")):
-            raise ValueError()
-        if action == "disable":
-            c.execute(
-                "update jobs set state='obsolete' where target=? and state in ('queued','review')",
-                (id,),
-            )
-        c.execute(
-            "update targets set active=? where id=? and verified>0 and chat is not null",
-            (now() if action == "enable" else 0, id),
-        )
+    elif action in (
+        "tg",
+        "target",
+        "edit_target",
+        "remove_target",
+        "enable",
+        "disable",
+    ):
+        message = telegram.configure(c, action, f, id)
+        log(c, "Telegram", message)
+        return redirect("tg", ok=message)
     elif action in ("retry", "confirm"):
         from .telegram import finish
 
@@ -613,16 +713,31 @@ async def post(request: Request):
             if ready:
                 return redirect("event", id=id, ok="Сводка готова")
             return redirect("event", id=id, error=f"Нет сводки · {status}")
-        if action == "verify":
-            from .telegram import verify
-
-            await verify(id)
-            return redirect("tg", ok="Права подтверждены")
+        if action in ("verify", "check_bot"):
+            if action == "verify" and not id:
+                raise telegram.CheckError("Выберите получателя.")
+            await telegram.verify(id if action == "verify" else 0)
+            return redirect(
+                "tg",
+                ok="Права подтверждены"
+                if action == "verify"
+                else "Токен проверен. Webhook отсутствует.",
+            )
         with db() as c:
             return change(c, action, f, id, tab, request)
+    except telegram.CheckError as exc:
+        return redirect("tg", error=str(exc))
     except Exception as e:
         with db() as c:
             log(c, "Ошибка", type(e).__name__)
+        if action == "probe":
+            return redirect(
+                "ai", error="Не удалось получить каталог. Проверьте адрес API и ключ."
+            )
+        if action in ("rule", "simulate", "trial"):
+            return redirect(
+                "automation", error="Проверьте пороги, интервал и формат времени ЧЧ:ММ."
+            )
         if action == "publish":
             try:
                 with db() as c:

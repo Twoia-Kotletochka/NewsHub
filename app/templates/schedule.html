@@ -1,0 +1,33 @@
+<div class="notice between flow">
+  <span>Последний цикл · {{ stamp(last) }}. Время указано для {{ zone }} с учётом тихих часов.</span>
+  <a class="accent" href="?tab=automation">Изменить правила →</a>
+</div>
+<div class="pair">
+  {% for t in targets %}
+    <section class="box stack">
+      <div class="between flow">
+        <h2 class="row">{{ icon('send' if t.chat else 'globe') }} {{ t.name }}</h2>
+        <span class="status-label">{{ 'Доставка выключена' if not t.available else 'На паузе' if paused else 'Нужна настройка' if not ready else modes[t.rule.mode] }}</span>
+      </div>
+      <small>{{ modes[t.rule.mode] }} · {{ t.rule.lang|upper }} · Тихие часы {{ t.rule.quiet or 'выключены' }}</small>
+      {% for topic,times in t.slots %}
+        <div>
+          <b>{{ topic }}</b>
+          <div class="row flow slot-list">{% for date in times %}<time>{{ stamp(date) }}</time>{% endfor %}</div>
+        </div>
+      {% else %}<p>Автоматических выпусков нет.</p>{% endfor %}
+      {% if t.slots and (not t.available or paused or not ready) %}<small>Это расчёт по правилам. Выпуски пока не запускаются.</small>{% endif %}
+      <div class="row flow">
+        <a class="btn" href="?tab=automation#target-{{ t.id }}">Правила</a>
+        <a class="accent" href="?tab=channels&target={{ t.id }}&state=queued">В очереди · {{ t.pending.get('queued',0) }}</a>
+        <a class="accent" href="?tab=channels&target={{ t.id }}&state=review">На проверке · {{ t.pending.get('review',0) }}</a>
+      </div>
+    </section>
+  {% endfor %}
+</div>
+<section class="box">
+  <div class="between flow"><h2>Ближайшие публикации</h2><a class="accent" href="?tab=channels&state=queued">Вся очередь →</a></div>
+  {% for j in scheduled %}
+    <a class="line" href="?tab=event&id={{ j.event }}"><small>{{ stamp(j.due) }} · {{ j.name }}</small>{{ j.title }}</a>
+  {% else %}{{ empty("Пока нет запланированных материалов") }}{% endfor %}
+</section>

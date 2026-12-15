@@ -1,5 +1,6 @@
 import "./style.css"
 import "./sources.css"
+import "./panel.css"
 const el = (s: string) => document.querySelector<HTMLElement>(s)
 const all = (s: string) => Array.from(document.querySelectorAll<HTMLElement>(s))
 function search() {
@@ -108,3 +109,65 @@ for (const input of document.querySelectorAll<HTMLInputElement>(
   input.addEventListener("change", update)
   window.addEventListener("pageshow", update)
 }
+
+const editor = el("[data-editor]")
+if (editor) {
+  const items = all('[name="items"]')
+  const filter = editor.querySelector<HTMLInputElement>("[data-event-filter]")!
+  filter.oninput = () => {
+    const term = filter.value.trim().toLowerCase()
+    for (const item of items) {
+      const label = item.closest("label")!
+      label.hidden = !label.textContent?.toLowerCase().includes(term)
+    }
+  }
+  const refresh = () => {
+    const selected = items.filter((input) => input.matches(":checked")).length
+    el("[data-count]")!.textContent = "Выбрано · " + selected
+    const blocked =
+      !editor.querySelector('[name="targets"]:checked') ||
+      !!editor.querySelector("[data-preview-only]:checked")
+    el("[data-blocked]")!.hidden = !blocked
+    editor.querySelector<HTMLButtonElement>('[value="publish"]')!.disabled =
+      blocked || !selected
+    all("[data-recipient]").forEach((row) => {
+      row.hidden = !editor.querySelector(
+        '[name="targets"][value="' + row.dataset.recipient + '"]:checked',
+      )
+    })
+    el("[data-no-recipient]")!.hidden = !!editor.querySelector(
+      "[data-recipient]:not([hidden])",
+    )
+  }
+  editor.addEventListener("change", refresh)
+  window.addEventListener("pageshow", refresh)
+  refresh()
+}
+
+// Keep the submitter enabled so its action remains in the submitted form.
+document.addEventListener("submit", (event) => {
+  const button = event.submitter
+  if (event.defaultPrevented || !(button instanceof HTMLButtonElement)) return
+  if (
+    ![
+      "verify",
+      "check_bot",
+      "summary",
+      "probe",
+      "trial",
+      "simulate",
+      "backup",
+    ].includes(button.value)
+  )
+    return
+  if (button.hasAttribute("aria-busy")) {
+    event.preventDefault()
+    return
+  }
+  button.setAttribute("aria-busy", "true")
+})
+window.addEventListener("pageshow", () => {
+  all("button[aria-busy]").forEach((button) =>
+    button.removeAttribute("aria-busy"),
+  )
+})

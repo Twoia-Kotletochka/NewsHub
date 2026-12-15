@@ -1,0 +1,32 @@
+<div class="pair">
+  <section class="box">
+    <h2>На сайте за период · {{ published }}</h2>
+    {% for row in top_topics %}
+      <a class="between line" href="?tab=feed&topic={{ row.topic|urlencode }}"><span>{{ row.topic or 'Без категории' }}</span><b>{{ row.n }}</b></a>
+    {% else %}{{ empty("Публикаций за период нет") }}{% endfor %}
+  </section>
+  <section class="box">
+    <h2>Сейчас на проверке · {{ pending_reviews }}</h2>
+    {% for row in checks %}
+      <a class="between line" href="?tab=channels&state=review&reason={{ row.reason|urlencode }}"><span>{{ row.reason }}</span><b>{{ row.n }}</b></a>
+    {% else %}{{ empty("Нет материалов для проверки") }}{% endfor %}
+    <a class="between line" href="?tab=sources&status=errors">Источники с ошибками <b>{{ failed_feeds }}</b></a>
+    <a class="between line" href="?tab=ai">Успешные запросы ИИ за период <b>{{ requests.ok }} / {{ requests.total }}</b></a>
+  </section>
+</div>
+<section class="box">
+  <div class="between flow">
+    <h2>Журнал действий и ошибок</h2>
+    <form class="row flow">
+      <input type="hidden" name="tab" value="stats">
+      <input type="hidden" name="days" value="{{ q.days or 1 }}">
+      <select name="kind" aria-label="Тип записи" data-period>
+        <option value="">Все действия</option>
+        {% for kind in kinds %}<option {{ 'selected' if kind==q.kind }}>{{ kind }}</option>{% endfor %}
+      </select>
+    </form>
+  </div>
+  {% for row in logs %}<div class="line"><small>{{ stamp(row.at) }} · {{ row.kind }}</small>{{ row.message }}</div>
+  {% else %}{{ empty("Нет записей за выбранный период") }}{% endfor %}
+  {{ pagination(more_logs) }}
+</section>

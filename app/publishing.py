@@ -246,7 +246,16 @@ def select(c, t, r, at, simulate=False):
                 if enqueue(c, t["id"], e, r, state, due, payload):
                     log(c, "Отбор", f"{t['name']} · #{e['id']} · {reason}")
         if simulate:
-            result.append((e["title"], e["score"], reason, due))
+            result.append(
+                dict(
+                    event=e["id"],
+                    title=e["title"],
+                    score=e["score"],
+                    reason=reason,
+                    due=due,
+                    state=state,
+                )
+            )
             if len(result) >= 100:
                 break
     return result

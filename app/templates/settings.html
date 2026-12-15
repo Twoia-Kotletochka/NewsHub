@@ -7,14 +7,13 @@
       <small>Telegram · {{ "Рабочий режим" if allowed else "Выключен" }}</small>
     </div><p>Откройте нужные разделы и возвращайтесь сюда по ссылке над заголовком. Интеграции можно пропустить.</p>
   {% for key,name in [('settings','Язык и часовой пояс'),('sources','Добавить источники'),('ai','Подключить ИИ'),('tg','Получатели Telegram'),('automation','Проверить отбор')] %}<a class="between line" href="?tab={{ key }}">{{ loop.index }}. {{ name }}{{ icon("arrow-right") }}</a>{% endfor %}
-  <form method="post">
-    {{ hidden() }}{{ submit('ready', 'Активировать расписание', 'primary') }}
-  </form>
+  {% if ready %}<a class="btn" href="?tab=schedule">Расписание настроено · открыть</a>{% else %}
+  <form method="post">{{ hidden() }}{{ submit('ready','Активировать расписание','primary') }}</form>{% endif %}
   </section>
 {% elif tab=="settings" %}
   <form method="post" class="box stack">
     {{ hidden() }}
-    <h2>Редакция</h2>
+    <div class="between flow"><h2>Редакция</h2><a href="?tab=setup" class="accent">Проверить настройку →</a></div>
     <div class="grid identity-fields">{{ choice('zone','Часовой пояс',zones,zone) }}{{ choice('language','Язык выпусков',['ru','uk'],language) }}{{ field('focus','Приоритетные регионы',focus) }}{{ field('brand','Название сайта',brand_name) }}
       {{ field('badge', 'Знак сайта · до 4 символов', badge,'text','maxlength="4"') }}
       {{ field('caption', 'Подпись сайта',caption,'text','maxlength="100"') }}{{ field('public','Публичный адрес HTTPS',public,'url') }}</div>
@@ -22,7 +21,8 @@
   </form>
   <section class="box stack">
     <h2>Хранилище</h2>
-    <p>SQLite · {{ size }} МБ. Автоматически сохраняются семь последних копий.</p>
+    <p>SQLite · {{ size }} МБ. Хранятся семь последних копий.</p>
+    <p>Доступно копий · {{ copies|length }}{% if copies %} · последняя {{ stamp(copies[0],'%d.%m.%Y · %H:%M') }}{% endif %}</p>
     <form method="post">
       {{ hidden() }}{{ submit('backup', 'Создать копию', '', 'database') }}
     </form>
@@ -35,6 +35,7 @@
         {{ hidden() }}{{ submit('probe', 'Проверить каталог') }}
       </form>
     </div>
+    <small>Ключ {{ 'задан' if key else 'не задан' }} · {{ cfg.model or 'Модель не выбрана' }}. Проверка каталога использует сохранённые настройки.</small>
     {% if ai_retry_at > now %}
       {% if ai_status == '401' %}
         <p>Шлюз отклонил ключ. Проверьте подключение и обновите ключ.</p>
@@ -47,6 +48,11 @@
       <span>{{ 'Сегодня' if loop.first else 'За месяц' }} (UTC) · {{ count }} запросов · {{ tokens }} токенов</span>
     {% endfor %}
     <small>Квотами управляет шлюз. Учитываются токены, указанные в ответах API.</small>
+    <details>
+      <summary>Последние запросы</summary>
+      {% for row in recent %}<div class="line between flow"><div><b>{{ row.model or 'Без модели' }}</b><small>{{ stamp(row.at) }} · событий {{ row.batch }} · токенов {{ row.tokens if row.tokens is not none else '—' }}</small></div><span>{{ row.status }}</span></div>
+      {% else %}{{ empty("Запросов ещё не было") }}{% endfor %}
+    </details>
     {% if models %}
       <details>
         <summary>По моделям за месяц</summary>
@@ -82,18 +88,5 @@
       {% endfor %}
     </details>{{ submit('ai', 'Сохранить', 'primary') }}</form>
 {% elif tab=="tg" %}
-  <div class="notice">{{'Рабочий режим' if allowed else 'Режим проверки · реальные отправки и команды выключены'}}</div>
-  <div class="pair">
-    <form method="post" class="box stack">
-      {{ hidden() }}
-      <h2>Бот · {{'задан' if bot else 'не подключён'}}</h2>
-      {{ field('token', 'Новый токен', '', 'password') }}{{ field('admins','ID управляющих через запятую',admins) }}{{ submit('tg', 'Сохранить', 'primary') }}
-    </form>
-    <form method="post" class="box stack">
-      {{ hidden() }}
-      <h2>Получатель</h2>
-      {{ field('name', 'Название') }}{{ field('chat', 'Числовой ID чата') }}{{ submit('target', 'Добавить', '', 'plus') }}
-    </form>
-  </div>
-  {% for t in targets if t.chat %}<form method="post" class="box stack">{{ hidden(t.id) }}<h2>{{ t.name }}</h2><small>{{ t.chat }} · {{'Проверено' if t.verified else 'Не проверено'}} · {{'Включено' if t.active else 'Выключено'}}</small>
-    <div class="row flow">{{ submit('verify', 'Проверить права') }}{{ navlink('automation', 'Правила') }}{% if t.active %}{{ submit('disable', 'Отключить') }}{% elif allowed and t.verified %}{{ submit('enable', 'Включить', 'primary') }}{% endif %}</div></form>{% endfor %}{% endif %}
+  {% include "telegram.html" %}
+{% endif %}

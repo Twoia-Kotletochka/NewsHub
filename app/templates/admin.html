@@ -54,7 +54,7 @@
     <main class="stack">
       {% if not ready and tab!="setup" %}<a class="notice"
                                             href="?tab=setup">Завершить настройку NewsHub →</a>{% endif %}
-      {% if paused or q.error or q.ok %}<div class="notice between flow">{{ q.error or q.ok or 'Общая пауза' }}{% if paused %}<form method="post">{{ hidden() }}{{ submit('pause', 'Возобновить') }}</form>{% endif %}</div>{% endif %}
+      {% if paused or q.error or q.ok %}<div class="notice between flow" role="{{ 'alert' if q.error else 'status' }}">{{ q.error or q.ok or 'Общая пауза' }}{% if paused %}<form method="post">{{ hidden() }}{{ submit('pause', 'Возобновить') }}</form>{% endif %}</div>{% endif %}
       <div class="between flow page-head">
         <div>
           <h1>{{ labels[tab] }}</h1>
@@ -71,8 +71,10 @@
   {% include "editor.html" %}
 {% elif tab=="sources" %}
   {% include "sources.html" %}
-{% elif tab in ["automation","schedule","issues","channels","stats"] %}
+{% elif tab=="automation" %}
   {% include "rules.html" %}
+{% elif tab in ["schedule","issues","stats","channels"] %}
+  {% include tab ~ ".html" %}
 {% else %}
   {% include "settings.html" %}
 {% endif %}

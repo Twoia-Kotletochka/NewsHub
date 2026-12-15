@@ -12,6 +12,11 @@ STATES = {
     "sending": "Передача",
     "obsolete": "Заменено",
 }
+REVIEW_REASON = """case when j.state='review' then
+        case when j.version!=e.version then 'Материалы обновились'
+             when nullif(a.reason,'') is not null then a.reason
+             when json_extract(t.rule,'$.mode')='review' then 'По правилу площадки'
+             else 'Без пометки' end end"""
 PAGE_SIZE = 25
 FILTERS = ("state", "reason", "target", "search")
 
@@ -42,11 +47,7 @@ def queue(c, query, tab, page):
         join events e on e.id=j.event
         left join ai_checks a on a.event=j.event and a.version=j.version and a.lang=j.lang
         where """ + " and ".join(where)
-    label = """case when j.state='review' then
-        case when j.version!=e.version then 'Материалы обновились'
-             when nullif(a.reason,'') is not null then a.reason
-             when json_extract(t.rule,'$.mode')='review' then 'По правилу площадки'
-             else 'Без пометки' end end"""
+    label = REVIEW_REASON
     counts, reasons = Counter(), Counter()
     for status, name, n in c.execute(
         f"select j.state,{label},count(*) {source} group by 1,2", args

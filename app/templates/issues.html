@@ -1,0 +1,24 @@
+<section class="box">
+  <div class="between flow"><h2>Черновики</h2><a class="accent" href="?tab=saved">Сохранённые новости →</a></div>
+  {% for d in drafts %}
+    <div class="between line">
+      <a href="?tab=edit&id={{ d.id }}">{{ d.title or 'Без названия' }}<small>{{ stamp(d.updated) }} · {{ d.lang|upper }}</small></a>
+      <form method="post" class="row" data-confirm="Удалить черновик? Опубликованные материалы сохранятся.">
+        {{ hidden(d.id) }}
+        <a href="?tab=edit&id={{ d.id }}" class="edit-event" aria-label="Изменить черновик">{{ icon("pencil",17) }}</a>
+        <button name="action" value="delete_draft" aria-label="Удалить черновик" title="Удалить черновик">{{ icon("trash-2",17) }}</button>
+      </form>
+    </div>
+  {% else %}{{ empty("Создайте выпуск в редакторе и сохраните его как черновик.") }}{% endfor %}
+</section>
+<section class="box">
+  <div class="between flow"><h2>История выпусков</h2><a class="accent" href="?tab=schedule">Расписание →</a></div>
+  {% for i in history[:20] %}
+    <a class="between flow line" href="{{ '/?issue=' ~ i.id if i.site else '?tab=channels#delivery' }}">
+      <span>{{ i.title or 'Выпуск №' ~ i.id }}<small>#{{ i.id }} · {{ stamp(i.at) }} · {{ i.name }} · {{ i.lang|upper }}</small></span>
+      {% if i.site %}<span>На сайте · {{ i.articles }} ↗</span>
+      {% else %}<span>Доставлено · {{ i.delivered }} из {{ i.jobs }} →</span>{% endif %}
+    </a>
+  {% else %}{{ empty("Здесь появятся выпуски сайта и Telegram.") }}{% endfor %}
+  {{ pagination(history|length>20) }}
+</section>

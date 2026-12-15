@@ -1,11 +1,34 @@
-{% if tab in ["automation","schedule"] %}
-  <div class="notice">Последний цикл · {{ stamp(last) }}. Расписание по {{ zone }}. Совпадающие выпуски объединяются.</div>
-  {% if simulation is defined %}<section class="box stack"><h2>Пробный цикл · {{ simtime or stamp(now) }}</h2>
-    {% for key,(before,after) in changes.items() %}<small>{{ key }} · {{ before }} → {{ after }}</small>{% endfor %}
-    <div class="scroll">{% for name,n,reason,due in simulation %}<div class="line">{{ name }}<small>{{ n }} · {{ reason }} · {{ stamp(due) }}</small></div>{% else %}{{ empty("Нет подходящих материалов") }}{% endfor %}</div></section>{% endif %}
+<div class="notice between flow"><span>Последний цикл · {{ stamp(last) }}. Совпадающие выпуски объединяются.</span><a class="accent" href="?tab=schedule">Расписание →</a></div>
+{% if simulation is defined %}
+  <section class="box stack">
+    <h2>Пробный цикл · {{ simulation_target }}</h2>
+    <small>{{ simtime|replace('T',' ') or stamp(now) }} · {{ zone }}. До 100 событий за сутки. Правила и очередь не изменены, отправок нет.</small>
+    <div class="status-grid">
+      <div><small>Проверено</small><b>{{ simulation|length }}</b></div>
+      {% for key,name in [('queued','В выпуск'),('review','На проверку'),('skip','Пропущено')] %}
+        <div><small>{{ name }}</small><b>{{ simulation|selectattr('state','equalto',key)|list|length }}</b></div>
+      {% endfor %}
+    </div>
+    {% if changes %}
+      {% set fields = dict(mode='Режим',lang='Язык',threshold='Порог',urgent='Срочные от',interval='Интервал',limit='Лимит',times='Время',quiet='Тишина',interrupt='Прерывать тишину',slots='По темам',topics='Темы',regions='Регионы',include='Включить',exclude='Исключить',signature='Подпись') %}
+      <details><summary>Есть несохранённые изменения в правилах · {{ changes|length }}</summary>
+        {% for k,(before,after) in changes.items() %}
+          <div class="line">{{ fields.get(k,k) }} · {{ modes.get(before,before)|string|replace('True','Да')|replace('False','Нет') or '—' }} → {{ modes.get(after,after)|string|replace('True','Да')|replace('False','Нет') or '—' }}</div>
+        {% endfor %}
+      </details>
+    {% endif %}
+    <div class="scroll">
+      {% for item in simulation %}
+        <a class="line" href="?tab=event&id={{ item.event }}" target="_blank">
+          {{ item.title }}<small>{{ item.score }} / 100 · {{ item.reason }}{% if item.due %} · {{ stamp(item.due) }}{% endif %}</small>
+        </a>
+      {% else %}{{ empty("Нет свежих материалов за это время") }}{% endfor %}
+    </div>
+  </section>
+{% endif %}
   <div class="pair rules">
-  {% for t in targets %}{% set r = t.rule %}<form method="post" class="box stack">{{ hidden(t.id) }}<h2 class="row">{{ icon('send' if t.chat else 'globe') }} {{ t.name }}</h2>
-    <small>{{ 'Следующий цикл · '~stamp(t.next) if t.active and not paused else 'Доставка выключена'}}</small>
+  {% for t in targets %}{% set r = t.rule %}<form method="post" class="box stack" id="target-{{ t.id }}">{{ hidden(t.id) }}<h2 class="row">{{ icon('send' if t.chat else 'globe') }} {{ t.name }}</h2>
+    <small>{{ 'Доставка выключена' if not t.available else 'Общая пауза' if paused else 'Следующий выпуск · '~stamp(t.next) if t.next else modes[r.mode] }}</small>
     <div class="pair rule-fields">
       {{ choice('mode','Режим',modes,r.mode) }}{{ choice('lang','Язык',['ru','uk'],r.lang) }}
       {{ field('threshold','Порог',r.threshold,'number') }}{{ field('urgent','Срочные от',r.urgent,'number') }}
@@ -18,14 +41,5 @@
       <div class="stack">{{ field('slots','По темам · Наука=08:00,Мир=21:00',r.slots) }}{{ field('topics','Темы через запятую',r.topics) }}{{ field('regions','Регионы',r.regions) }}{{ field('include','Включить',r.include) }}{{ field('exclude','Исключить',r.exclude) }}</div>
     </details>
     {% if t.chat %}{{ field('signature','Подпись в конце выпуска',r.signature,'text','maxlength="120"') }}{% endif %}
-    {{ field('time','Пробное время',simtime,'datetime-local') }}<div class="row flow actions">{{ submit('simulate', 'Пробный цикл', '', 'eye') }}{{ submit('rule', 'Сохранить', 'primary') }}</div></form>{% endfor %}
-{% if targets|length==1 %}<section class="box stack"><h2 class="row">{{ icon("send") }} Telegram</h2><p>Для отдельного расписания добавьте получателя. Отправка изначально отключена.</p>{{ navlink('tg', 'Настроить цели', 'plus') }}</section>{% endif %}</div>{% endif %}
-{% if tab=="issues" %}<section class="box"><h2>Черновики</h2>{% for d in drafts %}<a href="?tab=edit&id={{ d.id }}" class="between line">{{ d.title or 'Без названия' }}<small>{{ stamp(d.updated) }} · {{ d.lang }}</small></a>{% else %}{{ empty("Нет черновиков") }}{% endfor %}</section>{% endif %}
-{% if tab in ["channels","issues","schedule"] %}
-  {% include "queue.html" %}
-{% endif %}
-{% if tab=="channels" %}<section class="box"><h2>Доставка Telegram</h2>{% for p in parts %}<div class="line"><small>{{ p.name }} · #{{ p.issue }} · {{ p.state }} · {{ p.error or 'OK' }} · попыток {{ p.attempts }} · {{ stamp(p.due) }}</small>
-  {% if p.state in ["failed","unknown"] %}<form method="post"
-                                                class="row flow"
-                                                data-confirm="Сверили отправку с получателем?">{{ hidden(p.id) }}{{ submit('retry', 'Повторить часть') }}{{ submit('confirm', 'Уже доставлено') }}</form>{% endif %}</div>{% else %}{{ empty("Нет доставок") }}{% endfor %}</section>{% endif %}
-{% if tab=="stats" %}<section class="box"><h2>Журнал действий и ошибок</h2>{% for row in logs %}<div class="line"><small>{{ stamp(row.at) }} · {{ row.kind }}</small>{{ row.message }}</div>{% endfor %}{{ pagination(logs|length==100) }}</section>{% endif %}
+    {{ field('time','Пробное время',simtime if t.id==id else '','datetime-local') }}<div class="row flow actions">{{ submit('simulate', 'Пробный цикл', '', 'eye') }}{{ submit('rule', 'Сохранить', 'primary') }}</div></form>{% endfor %}
+{% if targets|length==1 %}<section class="box stack"><h2 class="row">{{ icon("send") }} Telegram</h2><p>Для отдельного расписания добавьте получателя. Отправка изначально отключена.</p>{{ navlink('tg', 'Настроить цели', 'plus') }}</section>{% endif %}</div>

@@ -1,0 +1,6 @@
+{% include "queue.html" %}
+{% set states = dict(pending='В очереди', sending='Отправка', sent='Доставлено', expired='Срок истёк', unknown='Нужна сверка', failed='Ошибка') %}
+<section class="box" id="delivery"><h2>Доставка Telegram</h2>{% for p in parts %}<div class="line"><small>{{ p.name }} · #{{ p.issue }} · {{ states.get(p.state,p.state) }}{% if p.error %} · {{ p.error }}{% endif %} · попыток {{ p.attempts }} · {{ stamp(p.due) }}</small>
+  {% if p.state in ["failed","unknown"] %}<form method="post"
+                                                class="row flow"
+                                                data-confirm="Сверили отправку с получателем?">{{ hidden(p.id) }}{{ submit('retry', 'Повторить часть') }}{{ submit('confirm', 'Уже доставлено') }}</form>{% endif %}</div>{% else %}{{ empty("Нет доставок") }}{% endfor %}</section>
