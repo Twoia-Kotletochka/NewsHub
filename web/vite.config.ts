@@ -14,7 +14,7 @@ export default defineConfig({
       name: "icons",
       generateBundle() {
         const names =
-          "layout-dashboard newspaper bookmark files rss zap calendar-days send chart-column settings monitor search sun moon menu arrow-up-right globe bell layers archive arrow-right eye plus check x clock pencil trash-2 chevron-left chevron-right sliders-horizontal bot database log-out shield download upload refresh-cw".split(
+          "layout-dashboard newspaper bookmark files rss zap calendar-days send chart-column settings monitor search sun moon menu arrow-up-right globe bell layers archive arrow-right eye plus check x clock pencil trash-2 chevron-left chevron-right chevron-down sliders-horizontal bot database log-out shield download upload refresh-cw".split(
             " ",
           )
         const symbols = names.map((name) =>

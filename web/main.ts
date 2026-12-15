@@ -1,4 +1,5 @@
 import "./style.css"
+import "./sources.css"
 const el = (s: string) => document.querySelector<HTMLElement>(s)
 const all = (s: string) => Array.from(document.querySelectorAll<HTMLElement>(s))
 function search() {
@@ -43,19 +44,25 @@ all("[data-filters]").forEach(
 all("[data-confirm]").forEach(
   (f) => (f.onsubmit = () => confirm(f.dataset.confirm)),
 )
-all("[data-all]").forEach(
-  (b) =>
-    (b.onclick = () => {
-      const boxes = Array.from(
-        b
-          .closest("form")!
-          .querySelectorAll<HTMLInputElement>("input[type=checkbox]"),
-      )
-      const yes = boxes.some((v) => !v.checked)
-      boxes.forEach((v) => (v.checked = yes))
-      b.textContent = yes ? "Снять выбор" : "Выбрать все"
-    }),
-)
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "[data-all]",
+)) {
+  const form = button.form!
+  const boxes = Array.from(
+    form.querySelectorAll<HTMLInputElement>('input[name="ids"]'),
+  )
+  const update = () => {
+    const selected = boxes.every((box) => box.checked)
+    button.textContent = selected ? "Снять выбор" : "Выбрать все"
+  }
+  button.onclick = () => {
+    const check = boxes.some((box) => !box.checked)
+    boxes.forEach((box) => (box.checked = check))
+    update()
+  }
+  form.addEventListener("change", update)
+  window.addEventListener("pageshow", update)
+}
 for (const key of ["title", "body"]) {
   const input = document.querySelector<HTMLInputElement>(
     "[data-editor] [name=" + key + "]",
@@ -87,3 +94,17 @@ all("[data-restore]").forEach((button) => {
     }
   }
 })
+
+for (const input of document.querySelectorAll<HTMLInputElement>(
+  ".file-field input",
+)) {
+  const name = input.parentElement!.querySelector<HTMLElement>(".file-name")!
+  const hint = name.textContent
+  const update = () => {
+    const file = input.files?.[0]
+    name.textContent = file?.name ?? hint
+    input.title = file?.name ?? input.getAttribute("aria-label") ?? ""
+  }
+  input.addEventListener("change", update)
+  window.addEventListener("pageshow", update)
+}

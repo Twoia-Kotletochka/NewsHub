@@ -13,7 +13,7 @@
 {% endmacro %}
 {% macro submit(action,label,style='',ic='') %}<button name="action" value="{{ action }}" class="btn {{ style }}">{% if ic %}{{ icon(ic,16) }}{% endif %}{{ label }}</button>{% endmacro %}
 {% macro navlink(tab,label,ic='',style='btn') %}<a class="{{ style }}" href="/admin?tab={{ tab }}">{% if ic %}{{ icon(ic,16) }}{% endif %}{{ label }}</a>{% endmacro %}
-{% macro pagination(next) %}<div class="row">{% if page %}<a class="btn" href="?{{ request.url.include_query_params(page=page-1).query }}">← Назад</a>{% endif %}{% if next %}<a class="btn" href="?{{ request.url.include_query_params(page=page+1).query }}">Далее →</a>{% endif %}</div>{% endmacro %}
+{% macro pagination(next) %}{% if page or next %}<div class="row pagination">{% if page %}<a class="btn" href="?{{ request.url.include_query_params(page=page-1).query }}">← Назад</a>{% endif %}{% if next %}<a class="btn" href="?{{ request.url.include_query_params(page=page+1).query }}">Далее →</a>{% endif %}</div>{% endif %}{% endmacro %}
 {% macro empty(label) %}<div class="empty">{{ label }}</div>{% endmacro %}
 {% block body %}
   <div class="veil" data-menu></div>
@@ -54,8 +54,8 @@
     <main class="stack">
       {% if not ready and tab!="setup" %}<a class="notice"
                                             href="?tab=setup">Завершить настройку NewsHub →</a>{% endif %}
-      {% if paused or q.error or q.ok %}<div class="notice between">{{ q.error or q.ok or 'Общая пауза' }}{% if paused %}<form method="post">{{ hidden() }}{{ submit('pause', 'Возобновить') }}</form>{% endif %}</div>{% endif %}
-      <div class="between flow">
+      {% if paused or q.error or q.ok %}<div class="notice between flow">{{ q.error or q.ok or 'Общая пауза' }}{% if paused %}<form method="post">{{ hidden() }}{{ submit('pause', 'Возобновить') }}</form>{% endif %}</div>{% endif %}
+      <div class="between flow page-head">
         <div>
           <h1>{{ labels[tab] }}</h1>
           <small>{{ stamp(now,'%d.%m.%Y') }} · {{ zone }}</small>

@@ -28,9 +28,9 @@
   <main class="wrap stack">
     <form id="search"
           action="/"
-          class="row flow"
+          class="reader-search"
           {% if not q or article %}hidden{% endif %}>
-      <input name="q" placeholder="Поиск новостей" value="{{ q.q }}">
+      <input name="q" type="search" aria-label="Поиск новостей" placeholder="Поиск новостей" value="{{ q.q }}">
     {% for k,label in [('topic','Рубрика'),('region','Регион'),('lang','Язык')] %}<select name="{{ k }}" aria-label="{{ label }}"><option value="">{{ label }}</option>{% for v in opts[k] %}<option {{ 'selected' if q.get(k)==v}}>{{ v }}</option>{% endfor %}</select>{% endfor %}<button class="primary">Найти</button></form>
     {% if article %}
       <article class="stack">{{ deck(article) }}
@@ -48,7 +48,7 @@
         <small>{{ stamp(now,'%d.%m.%Y') }}</small>
       </div>
       {% if q.issue and items and items[0].issue_title %}<h2>{{ items[0].issue_title }}</h2><p>{{ items[0].intro }}</p>{% endif %}{% if not items %}<div class="box empty">{{'Ничего не найдено' if q else 'Публикаций пока нет'}}</div>
-    {% elif archive %}{% for issue in items %}<a class="box between" href="/?issue={{ issue.issue }}">{{ issue.title }}<small>{{ stamp(issue.at) }} · {{ issue.n }}</small></a>{% endfor %}
+    {% elif archive %}{% for issue in items %}<a class="box between archive-link" href="/?issue={{ issue.issue }}">{{ issue.title }}<small>{{ stamp(issue.at) }} · {{ issue.n }}</small></a>{% endfor %}
     {% else %}
       {% if not q %}
         <div class="front">
@@ -58,7 +58,7 @@
                                        href="{{ link(p) }}"
                                        {{'hidden' if not loop.first}}>{{ deck(p) }}<h2>{{ p.title }}</h2></a>{% endfor %}
             {% if items|length>1 %}<div class="between"><div class="row">{% for p in items[:3] %}<i class="dot {{'active' if loop.first}}"></i>{% endfor %}</div><div class="row"><button data-slide="-1" title="Назад">{{ icon("chevron-left") }}</button><button data-slide="1" title="Далее">{{ icon("chevron-right") }}</button></div></div>{% endif %}</div>
-          <section class="box"><h2><strong>●</strong>  Лента новостей</h2>{% for p in items[:5] %}<a class="line" href="{{ link(p) }}"><small><strong>{{ stamp(p.published,'%H:%M') }}</strong> · {{ p.region }}</small><h3>{{ p.title }}</h3></a>{% endfor %}</section></div>
+          <section class="box"><h2 class="live-title">Лента новостей</h2>{% for p in items[:5] %}<a class="line" href="{{ link(p) }}"><small><strong>{{ stamp(p.published,'%H:%M') }}</strong> · {{ p.region }}</small><h3>{{ p.title }}</h3></a>{% endfor %}</section></div>
         {% if items|length>3 %}<div class="between"><h2>Ещё новости</h2><a class="accent"
                                                                            href="/?q=">Все новости →</a></div>{% endif %}
       {% endif %}

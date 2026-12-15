@@ -1,5 +1,5 @@
 {% if tab=="event" %}
-  {% if event %}<section class="box stack"><div class="between"><strong>#{{ id }} · {{ event.score }} / 100 · v{{ event.version }}</strong>{{ navlink('edit&event='~id,'В редактор','pencil') }}</div>
+  {% if event %}<section class="box stack"><div class="between flow"><strong>#{{ id }} · {{ event.score }} / 100 · v{{ event.version }}</strong>{{ navlink('edit&event='~id,'В редактор','pencil') }}</div>
   <h2>{{ event.title }}</h2><p>{{ event.reason }}</p>{% if event.review %}<strong>Нужна проверка</strong>{% endif %}
   <details>
     <summary>Уточнить событие</summary>
@@ -7,30 +7,30 @@
       {{ hidden(id) }}{{ field('region','География события',event.region) }}{{ field('topic','Категория',event.topic) }}{{ field('happened','Дата события',stamp(event.happened,'%Y-%m-%dT%H:%M') if event.happened else '','datetime-local') }}{{ submit('metadata', 'Сохранить') }}
     </form>
   </details>
-  {% if key %}<form method="post" class="row">{{ hidden(id) }}{{ choice('lang','Язык',['ru','uk'],language) }}{{ submit('summary', 'Подготовить сводку', '', 'bot') }}</form>{% endif %}
-  {% for v in variants %}<div class="notice">Сводка · {{ v.lang }} · v{{ v.version }}{% if v.reason %}<strong> · {{ v.reason }}</strong>{% endif %}
+  {% if key %}<form method="post" class="row field-row">{{ hidden(id) }}{{ choice('lang','Язык',['ru','uk'],language) }}{{ submit('summary', 'Подготовить сводку', '', 'bot') }}</form>{% endif %}
+  {% for v in variants %}<div class="notice summary-text">Сводка · {{ v.lang }} · v{{ v.version }}{% if v.reason %}<strong> · {{ v.reason }}</strong>{% endif %}
   {% if v.related %}<a class="accent" href="?tab=event&id={{ v.related }}">Сравнить с #{{ v.related }}</a>{% endif %}
   <h3>{{ v.title }}</h3><p>{{ v.body }}</p></div>{% endfor %}
   {% for old in revisions %}<details><summary>До исправления · {{ stamp(old.at) }}</summary>{{ old.title }}<p>{{ old.body }}</p></details>{% endfor %}
   {% for s in stories %}<div class="line stack"><small>{{ s.name }} · {{ s.lang }} · {{ stamp(s.published) }} · Получено {{ stamp(s.received) }}</small>
     <h3><a target="_blank" rel="noreferrer" href="{{ s.url }}">{{ s.title }} ↗</a></h3>
     <p>{{ s.body or 'Нет описания' }}</p>
-    <form method="post" class="row flow" data-confirm="Изменить группировку?">{{ hidden(id) }}<input type="hidden" name="story" value="{{ s.id }}"><input name="other" type="number" min="1" placeholder="№ другого события">{{ submit('regroup', 'Перенести или выделить отдельно') }}</form></div>{% endfor %}</section>{% endif %}
+    <form method="post" class="row flow regroup" data-confirm="Изменить группировку?">{{ hidden(id) }}<input type="hidden" name="story" value="{{ s.id }}"><input name="other" type="number" min="1" placeholder="№ другого события">{{ submit('regroup', 'Перенести или выделить отдельно') }}</form></div>{% endfor %}</section>{% endif %}
 {% elif tab=="edit" %}
 <form method="post" class="columns" data-editor>
   {{ hidden(id) }}
   <section class="stack box">
     {{ field('title','Заголовок',draft.title,'text','maxlength="200"') }}<label>Текст выпуска<textarea name="body" rows="6" maxlength="700">{{draft.body}}</textarea>
     </label>
-    <div class="row flow">{{ choice('lang','Язык',['ru','uk'],lang) }}{% for t in targets %}{{ check('targets',t.name,t.id in dest,t.id) }}{% endfor %}</div>
+    <div class="row flow field-row">{{ choice('lang','Язык',['ru','uk'],lang) }}{% for t in targets %}{{ check('targets',t.name,t.id in dest,t.id) }}{% endfor %}</div>
     <h3>События</h3>
     <small>Для подборки нужны готовые сводки. Сохраните выбор, чтобы увидеть их в предпросмотре.</small>
     <div class="scroll">{% for i in snapshots %}{% if snapshots[i] %}{{ check('items',snapshots[i].title,True,i) }}{% endif %}{% endfor %}
     {% for e in items if e.id not in ids %}{{ check('items',e.title,False,e.id) }}{% endfor %}</div>
     {{ field('due', 'Время отправки · пусто для ближайшего цикла', planned, 'datetime-local') }}
-    <div class="row flow">{{ submit('draft', 'Сохранить') }}{{ submit('publish', 'В очередь', 'primary', 'send') }}</div>
+    <div class="row flow actions">{{ submit('draft', 'Сохранить') }}{{ submit('publish', 'В очередь', 'primary', 'send') }}</div>
   </section>
-  <div class="stack">{% for channel in ['Сайт','Telegram'] %}<section class="box stack"><strong>{{ channel }} · Предпросмотр</strong>
+  <div class="stack">{% for channel in ['Сайт','Telegram'] %}<section class="box stack preview-card"><strong>{{ channel }} · Предпросмотр</strong>
   {% if channel=="Сайт" %}<small>{{ badge }} {{ brand_name }} · {{ stamp(now) }}</small>{% endif %}<h2 data-title>{{ draft.title }}</h2><p data-body>{{ draft.body }}</p>
   {% for i in snapshots %}{% set p = snapshots[i] %}{% if snapshots|length>1 %}<h3>{{ p.title }}</h3><p>{{ p.body or 'Нет сводки' }}</p>{% endif %}<small>{{ p.region }} · {% for link in p.links %}<a href="{{ link.url }}" rel="noreferrer" target="_blank">{{ link.name }} ↗ </a>{% endfor %}</small>{% endfor %}
   {% if channel=="Telegram" %}
@@ -46,8 +46,8 @@
       <h2>{{'Главные события' if tab=='home' else 'События'}}</h2>
       {{ navlink('feed', 'Вся лента', 'arrow-right', 'accent row') }}
     </div>
-    <div class="tabs row">{% for title in ['Все','Украина','Мир','Технологии','Экономика'] %}<a class="{{'selected' if (q.topic or q.region or 'Все')==title}}"
-                                                                                                href="?tab={{ tab }}&days={{ q.days or 1 }}&{{'region' if loop.index in [2,3] else 'topic'}}={{ title if not loop.first else '' }}">{{ title }}</a>{% endfor %}<button data-filters title="Фильтры">{{ icon("sliders-horizontal") }}</button></div>
+    <div class="tabs row"><div class="categories row">{% for title in ['Все','Украина','Мир','Технологии','Экономика'] %}<a class="{{'selected' if (q.topic or q.region or 'Все')==title}}"
+                                                                                                href="?tab={{ tab }}&days={{ q.days or 1 }}&{{'region' if loop.index in [2,3] else 'topic'}}={{ title if not loop.first else '' }}">{{ title }}</a>{% endfor %}</div><button data-filters title="Фильтры">{{ icon("sliders-horizontal") }}</button></div>
     <form class="grid filters" {% if tab=='home' %}hidden{% endif %}>
       <input type="hidden" name="tab" value="{{ tab }}">
       {{ field('q','Поиск',q.q) }}{{ field('exclude','Исключить',q.exclude) }}{{ field('regex','Регулярное выражение',q.regex) }}
@@ -56,7 +56,7 @@
       {{ field('minimum','Балл от',q.minimum,'number') }}{{ field('priority','Приоритет от',q.priority,'number') }}{{ field('since','От',q.since,'datetime-local') }}{{ field('until','До',q.until,'datetime-local') }}<button class="btn">Применить</button>
     </form>
     {% for e in items[:5 if tab=='home' else 30] %}
-      <div class="line row">
+      <div class="line row feed-row">
         <a class="event stack" href="?tab=event&id={{ e.id }}"><small><strong>{{ e.region }} · {{ e.topic }}</strong> · {{ stamp(e.updated) }} · {{ e.score }}/100</small>
           <h3>{{ e.title }}</h3>
           <small>{{ e.names|truncate(65) }} · {{ e.n }} изд. {{'· Проверка' if e.review}}</small></a>
